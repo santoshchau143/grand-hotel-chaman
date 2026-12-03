@@ -17,16 +17,25 @@ Guests register with an email address and a unique 10-digit Indian mobile number
 
 ## Password recovery
 
-Guests can generate one-time backup codes under **My profile → Password backup codes**. They enter their current password to generate a set. Save the codes when they appear. To reset later, use **Forgot password?** with the account email and one saved code. Generating a new set replaces the previous set.
+While signed in, guests verify their registered email or mobile number under **My profile → Manage password recovery**. Staff verify theirs under **Admin → Account → Password recovery**. Only a registered contact that has been verified can receive reset codes. Accounts with a previously verified SMS number can continue using it when it matches their registered sign-in number. Existing accounts must verify their email before using email reset.
 
-New and reset guest passwords are 6 to 12 characters. Existing passwords continue to work. Guests can verify their phone number under **My profile → Set up SMS recovery**. To reset a password by phone, open **Forgot password?**, select **SMS** if prompted, and enter the verified phone number. Enter the six-digit code to choose a new password. Email is available when configured.
-
-Staff can set up SMS recovery and generate one-time backup codes under **Admin → Account → Password recovery**. Staff reset their passwords from **Forgot password?** on the staff sign-in page. New staff passwords must have at least 12 characters and at most 72 bytes.
+Open **Forgot Password?** on the guest or staff sign-in page and request a six-digit code. Codes expire after five minutes and allow five verification attempts. Resends are available after 60 seconds and are rate limited. Resetting signs out existing sessions for that account. New registration and reset passwords need at least 12 characters and at most 72 bytes. Existing passwords continue to work at sign-in.
 
 - For email delivery, set `RESEND_API_KEY` and `RECOVERY_EMAIL_FROM` to an authorized sender on your Resend account. [Resend send-email documentation](https://resend.com/docs/api-reference/emails/send-email)
 - For SMS delivery, set `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and `TWILIO_MESSAGING_SERVICE_SID`. Configure the service and sender for OTP delivery to Indian mobile numbers. [Twilio Messages documentation](https://www.twilio.com/docs/messaging/api/message-resource)
 
-Set these variables in `.env.local` for local testing or in the deployment environment. In Vercel, add them to **Settings → Environment Variables** for the deployment environment and redeploy. **Forgot password?** lists email, SMS and saved backup codes. Email and SMS become selectable when their respective providers are configured. Email codes go to the account email. SMS codes go to the mobile number first verified in the guest or staff account settings. Codes sent by email or SMS expire after 10 minutes, with five guesses per code. Completing a reset signs out existing sessions for that account.
+Set these variables in `.env.local` for local testing or in the deployment environment, then restart or redeploy. For Vercel, use **Settings → Environment Variables**. For Netlify, make them available to **Functions** in the target deploy context. Each provider can be configured independently. Set a separate `OTP_SECRET` of at least 32 random characters if desired. If it is unset, OTP protection uses the existing `JWT_SECRET`.
+
+After deploying this release, restrict access to older deployments that can still generate backup codes against the same database. Keep the production file out of Git and set an explicit database name in its `MONGODB_URI`. Run the first command to review the target and counts, then apply the cleanup.
+
+```powershell
+node --env-file=.env.production.local scripts/remove-recovery-codes.mjs
+node --env-file=.env.production.local scripts/remove-recovery-codes.mjs --apply
+```
+
+The cleanup removes only obsolete recovery-code digests from guests and staff. OTPs and reset sessions issued by earlier versions require a fresh request after deploy.
+
+To test this flow locally, run `npm run build` followed by `npm test`. The suite uses a disposable database on the local MongoDB replica set and simulates email and SMS delivery. Set `TEST_MONGODB_URI` if the replica set runs at a different local address.
 
 ## Run locally
 

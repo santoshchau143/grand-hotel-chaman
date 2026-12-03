@@ -6,7 +6,7 @@ export function recoveryChannels() {
 }
 
 export async function deliverCode(channel, recipient, code, purpose) {
-  const message = "The Grand Hotel Chaman " + purpose + " code is " + code + ". It expires in 10 minutes.";
+  const message = "The Grand Hotel Chaman " + purpose + " code is " + code + ". It expires in 5 minutes.";
   const { RESEND_API_KEY, RECOVERY_EMAIL_FROM, TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_MESSAGING_SERVICE_SID } = process.env;
   const options = { method: "POST", signal: AbortSignal.timeout(8000), cache: "no-store" };
 

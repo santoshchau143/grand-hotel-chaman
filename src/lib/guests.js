@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { NextResponse } from "next/server";
 import Guest from "../models/Guest.js";
 import { cookieOptions, guestCookie, guestSession, guestToken, sessionSeconds } from "./auth.js";
-import { emailField, signInAccount } from "./credentials.js";
+import { emailField, newAccountPassword, signInAccount } from "./credentials.js";
 import { accountLink } from "./guest-paths.js";
 import { field, phone, RequestError } from "./http.js";
 import { connectDB } from "./mongodb.js";
@@ -31,15 +31,6 @@ export async function guestPage(next) {
   return guest;
 }
 
-export function newGuestPassword(input) {
-  const password = input.password;
-  if (typeof password !== "string" || password.length < 6 || password.length > 12 || !password.trim()) {
-    throw new RequestError("Choose a password of 6 to 12 characters.");
-  }
-  if (password !== input.confirmPassword) throw new RequestError("The passwords do not match.");
-  return password;
-}
-
 async function guestResponse(account) {
   const response = NextResponse.json({ success: true }, { headers: { "Cache-Control": "no-store" } });
   response.cookies.set(guestCookie, await guestToken(account), { ...cookieOptions, maxAge: sessionSeconds });
@@ -50,7 +41,7 @@ export async function registerGuest(input) {
   const name = field(input.name, "full name", 100);
   const email = emailField(input.email);
   const mobile = phone(input.phone);
-  const password = newGuestPassword(input);
+  const password = newAccountPassword(input);
   await connectDB();
   await Guest.init();
   try {

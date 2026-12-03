@@ -199,6 +199,8 @@ input[type="radio"], input[type="checkbox"] { accent-color: #806022; width: 17px
 .login-content h1 { font-size: 2.9rem; margin-block: 26px 19px; }
 .guest-auth { max-width: 475px; }
 .staff-account { max-width: 475px; }
+.recovery-contact { border-top: 1px solid var(--line); padding-top: 12px; overflow-wrap: anywhere; }
+.recovery-contact h3 { font-size: 1.3rem; }
 .password-field { display: grid; gap: 4px; }
 .password-input { position: relative; }
 .password-input input { padding-right: 48px; }

@@ -1,110 +1,126 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
 import PasswordField from "./PasswordField";
+import { useOtpCountdown } from "./useOtpCountdown";
 import { requestJSON, useHydrated } from "@/lib/client";
+import { passwordIssue } from "@/lib/password-policy";
 
-const methods = { request: "POST", verify: "PATCH", password: "PUT" };
 const labels = { request: "Send OTP", verify: "Verify OTP", password: "Reset password" };
 
 export default function PasswordResetForm({ channels, loginHref, staff = false }) {
+  const router = useRouter();
   const ready = useHydrated();
   const [step, setStep] = useState("request");
-  const [channel, setChannel] = useState(channels.sms ? "sms" : channels.email ? "email" : "backup");
+  const [channel, setChannel] = useState(channels.email ? "email" : channels.sms ? "sms" : "");
   const [identifier, setIdentifier] = useState("");
   const [requestId, setRequestId] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
+  const [seconds, startCountdown] = useOtpCountdown();
   const byPhone = channel === "sms";
-  const byBackup = channel === "backup";
   const endpoint = staff ? "/api/admin/password-reset" : "/api/guest/password-reset";
   const settings = staff ? "Staff account" : "My profile";
-  const passwordLimits = staff ? { minLength: 12, maxLength: 72 } : {};
 
-  async function submit(event) {
-    event.preventDefault();
-    const data = Object.fromEntries(new FormData(event.currentTarget));
-    setBusy(true);
+  useEffect(() => {
+    if (step !== "done") return;
+    const redirect = window.setTimeout(() => router.replace(loginHref), 2400);
+    return () => window.clearTimeout(redirect);
+  }, [step, router, loginHref]);
+
+  async function sendCode() {
+    const response = await requestJSON(endpoint, { identifier, channel });
+    setRequestId(response.requestId);
+    setNotice(response.message);
+    startCountdown(response.resendAfter);
+    setStep("verify");
+  }
+
+  async function run(action, work) {
+    setBusy(action);
     setError("");
     try {
-      if (byBackup) {
-        await requestJSON(endpoint, { ...data, channel }, "PUT");
-        setStep("done");
-        return;
-      }
-      const payload = step === "request" ? { identifier: data.identifier, channel } : { ...data, requestId };
-      const response = await requestJSON(endpoint, payload, methods[step]);
-      if (step === "request") {
-        setRequestId(response.requestId);
-        setStep("verify");
-      } else {
-        setStep(step === "verify" ? "password" : "done");
-      }
+      await work();
     } catch (failure) {
-      if (step === "password" && failure.status === 401) startOver();
+      if (step === "password" && failure.status === 401) setStep("request");
       setError(failure.message);
     } finally {
-      setBusy(false);
+      setBusy("");
     }
   }
 
-  function startOver() {
+  function submit(event) {
+    event.preventDefault();
+    const data = Object.fromEntries(new FormData(event.currentTarget));
+    if (step === "request") return run("send", sendCode);
+    if (step === "verify") return run("verify", async () => {
+      await requestJSON(endpoint, { requestId, code: data.code }, "PATCH");
+      setStep("password");
+    });
+    const issue = passwordIssue(data.password) || (data.password !== data.confirmPassword ? "The passwords do not match." : "");
+    if (issue) return setError(issue);
+    return run("reset", async () => {
+      await requestJSON(endpoint, { ...data, requestId }, "PUT");
+      setStep("done");
+    });
+  }
+
+  function editContact() {
     setStep("request");
     setRequestId("");
     setError("");
   }
 
-  function changeChannel(event) {
-    setChannel(event.target.value);
-    setIdentifier("");
-    setError("");
-  }
-
   if (step === "done") return <div className="form-stack">
-    <p className="notice success" role="status">Your password was reset. Sign in with your new password.</p>
-    <Link className="button button-dark" href={loginHref}>Sign in</Link>
+    <p className="notice success" role="status">Your password was reset. Returning to sign-in…</p>
+    <Link className="button button-dark" href={loginHref}>Continue to sign-in</Link>
   </div>;
 
-  return <form className="form-stack" method="post" onSubmit={submit} key={step}>
+  return <form className="form-stack" method="post" onSubmit={submit} key={step + requestId}>
     {step === "request" && <>
-      <fieldset className="choice-list" disabled={busy}>
-        <legend>Recovery method</legend>
+      <fieldset className="choice-list" disabled={Boolean(busy)}>
+        <legend>Send a code to</legend>
         <label className="choice">
-          <input type="radio" name="delivery" value="email" checked={channel === "email"} onChange={changeChannel} disabled={!channels.email} />
-          <span>Email code{!channels.email && <small>Currently unavailable</small>}</span>
+          <input type="radio" name="delivery" value="email" checked={channel === "email"} disabled={!channels.email}
+            onChange={() => { setChannel("email"); setIdentifier(""); setError(""); }} />
+          <span>Email address{!channels.email && <small>Currently unavailable</small>}</span>
         </label>
         <label className="choice">
-          <input type="radio" name="delivery" value="sms" checked={byPhone} onChange={changeChannel} disabled={!channels.sms} />
-          <span>SMS code to your phone{!channels.sms && <small>Currently unavailable</small>}</span>
+          <input type="radio" name="delivery" value="sms" checked={byPhone} disabled={!channels.sms}
+            onChange={() => { setChannel("sms"); setIdentifier(""); setError(""); }} />
+          <span>Mobile number{!channels.sms && <small>Currently unavailable</small>}</span>
         </label>
-        <label className="choice"><input type="radio" name="delivery" value="backup" checked={byBackup} onChange={changeChannel} /> Backup code</label>
       </fieldset>
-      <label>{byPhone ? "Verified phone number" : "Account email"}
+      {channel ? <label>{byPhone ? "Mobile number" : "Email address"}
         <input name="identifier" type={byPhone ? "tel" : "email"} autoComplete={byPhone ? "tel" : "email"}
           autoCapitalize="none" maxLength={byPhone ? 22 : 254} value={identifier}
-          onChange={(event) => setIdentifier(event.target.value)} disabled={busy} required />
-        {byPhone && <small>Use the phone number you verified for SMS recovery under {settings}.</small>}
-      </label>
-      {byBackup && <label>Backup code
-        <input name="backupCode" autoComplete="off" autoCapitalize="characters" spellCheck={false} maxLength={64} disabled={busy} required />
-        <small>Use a code you saved from {settings}.</small>
-      </label>}
+          onChange={(event) => setIdentifier(event.target.value)} disabled={Boolean(busy)} required />
+        <small>Use the contact you verified for recovery under {settings}.</small>
+      </label> : <p className="notice">Password recovery is currently unavailable. Contact the hotel for help.</p>}
     </>}
     {step === "verify" && <>
-      <p className="notice" role="status">{byPhone
-        ? "If this phone number is verified for SMS recovery, you’ll receive a six-digit code by SMS."
-        : `If this email address is linked to a ${staff ? "staff" : "guest"} account, you’ll receive a six-digit code by email.`} Enter it within 10 minutes.</p>
-      <label>One-time code<input name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required /></label>
+      <p className="notice" role="status">{notice} Enter it within 5 minutes.</p>
+      <label>Six-digit OTP<input name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}"
+        maxLength={6} disabled={Boolean(busy)} required /></label>
     </>}
-    {(step === "password" || byBackup) && <>
-      {!byBackup && <p className="notice success" role="status">Code verified. Choose a new password.</p>}
-      <PasswordField label="New password" autoComplete="new-password" newPassword {...passwordLimits}
-        hint={staff ? "Use at least 12 characters and at most 72 bytes, with no spaces at either end." : true} />
-      <PasswordField label="Confirm new password" name="confirmPassword" autoComplete="new-password" newPassword {...passwordLimits} />
+    {step === "password" && <>
+      <p className="notice success" role="status">Code verified. Choose a new password.</p>
+      <PasswordField label="New password" autoComplete="new-password" newPassword hint />
+      <PasswordField label="Confirm new password" name="confirmPassword" autoComplete="new-password" newPassword />
     </>}
     {error && <p className="notice error" role="alert">{error}</p>}
-    <button className="button button-dark" disabled={!ready || busy}>{busy ? "Please wait…" : labels[byBackup ? "password" : step]}</button>
-    {step === "verify" && <button className="text-link form-button" type="button" disabled={busy} onClick={startOver}>Start over</button>}
+    <button className="button button-dark" disabled={!ready || Boolean(busy) || !channel}>
+      {busy ? "Please wait…" : labels[step]}
+    </button>
+    {step === "verify" && <div className="actions">
+      <button className="button button-outline" type="button" disabled={Boolean(busy) || seconds > 0}
+        onClick={() => run("resend", sendCode)}>
+        {busy === "resend" ? "Sending…" : seconds > 0 ? "Resend OTP in " + seconds + "s" : "Resend OTP"}
+      </button>
+      <button className="text-link" type="button" disabled={Boolean(busy)} onClick={editContact}>Change contact</button>
+    </div>}
   </form>;
 }

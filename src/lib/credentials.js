@@ -1,6 +1,7 @@
 import bcrypt from "bcryptjs";
 import { connectDB } from "./mongodb.js";
 import { field, phone, RequestError } from "./http.js";
+import { passwordIssue } from "./password-policy.js";
 
 const dummyHash = "$2b$12$KYVbZ5JFVfqu0oV98LnF5eTk4QTe2e4PQG7QNYfhumEpGdi/867AO";
 const windowMs = 15 * 60_000;
@@ -21,6 +22,13 @@ export function loginPassword(value) {
     throw new RequestError("Enter a password of up to 72 bytes.");
   }
   return value;
+}
+
+export function newAccountPassword({ password, confirmPassword }) {
+  const issue = passwordIssue(password);
+  if (issue) throw new RequestError(issue);
+  if (password !== confirmPassword) throw new RequestError("The passwords do not match.");
+  return password;
 }
 
 export function signInAccount(model, input) {
@@ -53,7 +61,15 @@ export async function setSignInPhone(model, id, input) {
   const account = await authenticateAccount(model, { _id: id }, loginPassword(input.password));
   await model.init();
   try {
-    const result = await model.updateOne({ _id: id, passwordHash: account.passwordHash }, { $set: { phone: number } }, { runValidators: true });
+    const update = { $set: { phone: number } };
+    if (account.phone !== number) {
+      update.$unset = { recoveryPhone: "", recoveryPhoneClaim: "", phoneVerification: "" };
+    }
+    const result = await model.updateOne(
+      { _id: id, passwordHash: account.passwordHash, phone: account.phone ?? null },
+      update,
+      { runValidators: true },
+    );
     if (!result.matchedCount) throw new RequestError("Sign in again before changing your mobile number.", 401);
   } catch (error) {
     if (error.code === 11000) throw new RequestError("This mobile number is already linked to another account.", 409);

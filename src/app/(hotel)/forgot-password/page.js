@@ -11,10 +11,9 @@ export default async function ForgotPasswordPage({ searchParams }) {
   const channels = recoveryChannels();
   const loginHref = accountLink("/login", next);
   return <>
-    <PageIntro title="Reset your password">Use an account recovery code to choose a new password.</PageIntro>
+    <PageIntro title="Reset your password">Get a one-time code at your verified email address or mobile number.</PageIntro>
     <section className="section"><div className="shell panel guest-auth form-stack">
       <PasswordResetForm channels={channels} loginHref={loginHref} />
-      {!channels.email && !channels.sms && <p className="muted">If you haven’t saved a backup code, contact reception for help.</p>}
       <Link className="text-link" href={loginHref}>Back to sign-in</Link>
     </div></section>
   </>;

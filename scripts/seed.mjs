@@ -5,7 +5,7 @@ import Admin from "../src/models/Admin.js";
 import Booking from "../src/models/Booking.js";
 import Enquiry from "../src/models/Enquiry.js";
 import Guest from "../src/models/Guest.js";
-import SmsLimit from "../src/models/SmsLimit.js";
+import OtpLimit from "../src/models/OtpLimit.js";
 import Payment from "../src/models/Payment.js";
 import Room from "../src/models/Room.js";
 import { photos } from "../src/lib/hotel.js";
@@ -19,7 +19,7 @@ if (!email || !/^\S+@\S+\.\S+$/.test(email)) {
 
 try {
   await connectDB();
-  await Promise.all([Admin, Booking, Enquiry, Guest, Payment, Room, SmsLimit].map((model) => model.init()));
+  await Promise.all([Admin, Booking, Enquiry, Guest, Payment, Room, OtpLimit].map((model) => model.init()));
   if (!await Admin.exists({ email })) {
     const phone = normalizeIndianMobile(process.env.ADMIN_PHONE);
     if (!phone) throw new Error("Set ADMIN_PHONE to a valid Indian mobile number to create a new administrator.");

@@ -14,7 +14,6 @@ export default function StaffForgotPasswordPage() {
       <h1>Reset staff password</h1>
       <div className="panel form-stack">
         <PasswordResetForm channels={channels} loginHref="/admin/login" staff />
-        {!channels.email && !channels.sms && <p className="muted">Use a backup code you saved under Staff account.</p>}
         <Link className="text-link" href="/admin/login">Back to staff sign-in</Link>
       </div>
     </div>

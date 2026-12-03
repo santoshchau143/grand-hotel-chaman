@@ -1,10 +1,11 @@
 "use client";
 
 import { useId, useState } from "react";
+import { passwordHint, passwordMaxBytes, passwordMinLength } from "@/lib/password-policy";
 
 export default function PasswordField({
   label = "Password", name = "password", autoComplete = "current-password", newPassword = false, hint = false,
-  minLength = newPassword ? 6 : undefined, maxLength = newPassword ? 12 : 72,
+  minLength = newPassword ? passwordMinLength : undefined, maxLength = passwordMaxBytes,
 }) {
   const inputId = useId();
   const hintId = inputId + "-hint";
@@ -20,6 +21,6 @@ export default function PasswordField({
         <span aria-hidden="true">{visible ? "🙈" : "👁️"}</span>
       </button>
     </div>
-    {hint && <small id={hintId}>{typeof hint === "string" ? hint : "Use 6 to 12 characters."}</small>}
+    {hint && <small id={hintId}>{passwordHint}</small>}
   </div>;
 }

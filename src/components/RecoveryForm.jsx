@@ -1,16 +1,17 @@
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
 import PasswordField from "./PasswordField";
+import { useOtpCountdown } from "./useOtpCountdown";
 import { requestJSON, useHydrated } from "@/lib/client";
 
-export default function RecoveryForm({ initialPhone, endpoint = "/api/guest/recovery-phone", backHref = "/my-bookings" }) {
+export default function RecoveryForm({ endpoint, label, destination }) {
   const ready = useHydrated();
   const [requestId, setRequestId] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [completed, setCompleted] = useState(false);
+  const [seconds, startCountdown] = useOtpCountdown();
 
   async function submit(event) {
     event.preventDefault();
@@ -24,6 +25,7 @@ export default function RecoveryForm({ initialPhone, endpoint = "/api/guest/reco
       } else {
         const response = await requestJSON(endpoint, data);
         setRequestId(response.requestId);
+        startCountdown(response.resendAfter);
       }
     } catch (failure) {
       setError(failure.message);
@@ -32,23 +34,21 @@ export default function RecoveryForm({ initialPhone, endpoint = "/api/guest/reco
     }
   }
 
-  if (completed) return <div className="form-stack">
-    <p className="notice success" role="status">Your mobile number is verified for password recovery.</p>
-    {backHref && <Link className="button button-dark" href={backHref}>Back to my bookings</Link>}
-  </div>;
+  if (completed) return <p className="notice success" role="status">Your {label} is verified for password recovery.</p>;
 
   return <form className="form-stack" method="post" onSubmit={submit} key={requestId ? "verify" : "request"}>
+    <p>{destination}</p>
     {requestId ? <>
-      <p className="notice" role="status">Enter the code sent to your mobile number.</p>
+      <p className="notice" role="status">Enter the six-digit code sent to your {label}. It expires in 5 minutes.</p>
       <label>One-time code<input name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required /></label>
-    </> : <>
-      <label>Phone number<input name="phone" type="tel" autoComplete="tel" maxLength={22} defaultValue={initialPhone} placeholder="10-digit phone number" required /></label>
-      <PasswordField label="Current password" />
-    </>}
+    </> : <PasswordField label="Current password" />}
     {error && <p className="notice error" role="alert">{error}</p>}
-    <button className="button button-dark" disabled={!ready || busy}>
-      {busy ? "Please wait…" : requestId ? "Verify mobile number" : "Send code"}
+    <button className="button button-dark form-button" disabled={!ready || busy}>
+      {busy ? "Please wait…" : requestId ? "Verify " + label : "Send code"}
     </button>
-    {requestId && <button className="text-link form-button" type="button" disabled={busy} onClick={() => { setRequestId(""); setError(""); }}>Request a new code</button>}
+    {requestId && <button className="text-link form-button" type="button" disabled={busy || seconds > 0}
+      onClick={() => { setRequestId(""); setError(""); }}>
+      {seconds > 0 ? "Request a new code in " + seconds + "s" : "Request a new code"}
+    </button>}
   </form>;
 }
