@@ -40,15 +40,15 @@ export default function RecoveryForm({ endpoint, label, destination }) {
     <p>{destination}</p>
     {requestId ? <>
       <p className="notice" role="status">Enter the six-digit code sent to your {label}. It expires in 5 minutes.</p>
-      <label>One-time code<input name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required /></label>
+      <label>Six-digit OTP<input name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required /></label>
     </> : <PasswordField label="Current password" />}
     {error && <p className="notice error" role="alert">{error}</p>}
     <button className="button button-dark form-button" disabled={!ready || busy}>
-      {busy ? "Please wait…" : requestId ? "Verify " + label : "Send code"}
+      {busy ? "Please wait…" : requestId ? "Verify OTP" : "Send OTP"}
     </button>
     {requestId && <button className="text-link form-button" type="button" disabled={busy || seconds > 0}
       onClick={() => { setRequestId(""); setError(""); }}>
-      {seconds > 0 ? "Request a new code in " + seconds + "s" : "Request a new code"}
+      {seconds > 0 ? "Resend OTP in " + seconds + "s" : "Resend OTP"}
     </button>}
   </form>;
 }

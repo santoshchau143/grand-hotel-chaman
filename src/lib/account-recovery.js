@@ -176,7 +176,7 @@ async function requestPasswordReset(recovery, input) {
         const account = await recovery.Model.findOne(identity).select("+passwordReset").lean();
         if (!account || !await takeOtpQuota(["delivery", channel, destination])) return;
         const code = await reserveCode(recovery, account, reset, requestId, channel, destination, identity, requestedAt);
-        if (code) await deliverCode(channel, destination, code, recovery.scope === "staff" ? "staff password reset" : "password reset");
+        if (code) await deliverCode(channel, destination, code, "password reset", recovery.scope);
       } catch (error) {
         console.error("Password reset delivery failed:", recovery.scope, error.name);
       }
@@ -255,9 +255,8 @@ export async function requestRecoveryContact(recovery, session, input, channel) 
   });
   if (!code || !await takeOtpQuota(["delivery", channel, destination])) throw limited;
   try {
-    await deliverCode(channel, destination, code, "contact verification");
-  } catch (error) {
-    console.error("Contact verification delivery failed:", channel, error.name);
+    await deliverCode(channel, destination, code, "contact verification", recovery.scope);
+  } catch {
     throw new RequestError("The code could not be sent. Try again later.", 503);
   }
   return { requestId, resendAfter };

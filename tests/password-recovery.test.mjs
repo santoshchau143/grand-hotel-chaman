@@ -12,6 +12,8 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import bcrypt from "bcryptjs";
 import mongoose from "mongoose";
+import nodemailer from "nodemailer";
+import { deliverCode, recoveryChannels } from "../src/lib/otp-delivery.js";
 
 const require = createRequire(import.meta.url);
 const run = promisify(execFile);
@@ -23,6 +25,64 @@ const fixtures = {
 const password = () => randomBytes(16).toString("hex");
 const recoveryPath = (account) => account.api + "/password-reset";
 const authCookie = (response) => response.headers.get("set-cookie").split(";")[0];
+const emailEnv = {
+  GMAIL_SMTP_USER: "hotel@example.test",
+  GMAIL_SMTP_APP_PASSWORD: "abcd efgh ijkl mnop",
+};
+const smsEnv = {
+  TWILIO_ACCOUNT_SID: "AC" + "1".repeat(32),
+  TWILIO_AUTH_TOKEN: "2".repeat(32),
+  TWILIO_MESSAGING_SERVICE_SID: "MG" + "3".repeat(32),
+};
+
+function restoreProviderEnv(t) {
+  const keys = [...Object.keys(emailEnv), ...Object.keys(smsEnv)];
+  const saved = keys.map((key) => [key, process.env[key]]);
+  t.after(() => {
+    for (const [key, value] of saved) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+  for (const key of keys) delete process.env[key];
+}
+
+test("providers enable independently and log only invalid setting names", (t) => {
+  restoreProviderEnv(t);
+  const warnings = t.mock.method(console, "warn", () => {});
+  assert.deepEqual(recoveryChannels(), { email: false, sms: false });
+  Object.assign(process.env, emailEnv);
+  assert.deepEqual(recoveryChannels(), { email: true, sms: false });
+  delete process.env.GMAIL_SMTP_USER;
+  Object.assign(process.env, smsEnv, { GMAIL_SMTP_APP_PASSWORD: "invalid-test-secret" });
+  assert.deepEqual(recoveryChannels(), { email: false, sms: true });
+  const logs = JSON.stringify(warnings.mock.calls.map((call) => call.arguments));
+  assert.match(logs, /GMAIL_SMTP_APP_PASSWORD/);
+  assert.doesNotMatch(logs, /invalid-test-secret/);
+});
+
+test("delivery errors contain provider codes and omit recipient and OTP", async (t) => {
+  restoreProviderEnv(t);
+  Object.assign(process.env, emailEnv, smsEnv);
+  const recipient = "private@example.test";
+  const code = "123456";
+  const errors = t.mock.method(console, "error", () => {});
+  t.mock.method(nodemailer, "createTransport", () => ({
+    async sendMail() {
+      throw Object.assign(new Error(recipient + " " + code), { code: "EAUTH", responseCode: 535 });
+    }
+  }));
+  t.mock.method(globalThis, "fetch", async () => Response.json(
+    { sid: "SM" + "1".repeat(32), status: "failed", error_code: 30007, body: code },
+    { status: 201 },
+  ));
+  await assert.rejects(deliverCode("email", recipient, code, "contact verification", "guest"), /OTP delivery failed/);
+  await assert.rejects(deliverCode("sms", "+919000000100", code, "password reset", "staff"), /OTP delivery failed/);
+  const logs = JSON.stringify(errors.mock.calls.map((call) => call.arguments));
+  assert.match(logs, /EAUTH/);
+  assert.match(logs, /30007/);
+  assert.doesNotMatch(logs, /private@example[.]test|123456|919000000100/);
+});
 
 async function freePort() {
   const server = createServer();
@@ -51,11 +111,8 @@ test("password recovery through the built app", { timeout: 120_000 }, async (t) 
     MONGODB_URI: uri.href,
     JWT_SECRET: password(),
     OTP_SECRET: password(),
-    RESEND_API_KEY: "mock-only",
-    RECOVERY_EMAIL_FROM: "hotel@example.test",
-    TWILIO_ACCOUNT_SID: "mock-only",
-    TWILIO_AUTH_TOKEN: "mock-only",
-    TWILIO_MESSAGING_SERVICE_SID: "mock-only",
+    ...emailEnv,
+    ...smsEnv,
     RECOVERY_TEST_OUTBOX: outbox,
     NEXT_TELEMETRY_DISABLED: "1",
   };
@@ -128,9 +185,16 @@ test("password recovery through the built app", { timeout: 120_000 }, async (t) 
     async function enroll(account, channel, cookie) {
       const path = account.api + (channel === "email" ? "/recovery-email" : "/recovery-phone");
       const destination = channel === "email" ? account.email : "+91" + account.phone;
+      await request(path, post({ password: "incorrect-password" }, cookie, 401));
       const { requestId } = await (await request(path, post({ password: account.password }, cookie))).json();
       const code = await waitForSent(channel, destination, 1);
       await request(path, patch({ requestId, code }, cookie));
+      const settingsPage = account === staff ? "/admin/account" : "/recovery-phone";
+      const page = await (await request(settingsPage, { cookie })).text();
+      assert.ok(page.replaceAll("<!-- -->", "").includes(destination + " is verified."));
+      const accounts = db.collection(account === staff ? "admins" : "guests");
+      const document = await accounts.findOne({ email: account.email });
+      assert.equal(document[channel === "email" ? "recoveryEmail" : "recoveryPhone"], destination);
     }
     async function start(account, channel, identifier = channel === "email" ? account.email : account.phone) {
       const result = await (await request(recoveryPath(account), post({ channel, identifier }))).json();
