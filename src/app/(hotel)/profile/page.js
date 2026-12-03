@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import GuestBookingList from "@/components/GuestBookingList";
-import GuestRecoveryCodes from "@/components/GuestRecoveryCodes";
+import RecoveryCodes from "@/components/RecoveryCodes";
 import PageIntro from "@/components/PageIntro";
 import { guestBookings } from "@/lib/bookings";
 import { guestPage } from "@/lib/guests";
@@ -34,7 +34,7 @@ export default async function ProfilePage() {
           <Link href="/recovery-phone" className="button button-outline">{canSetUpSms ? "Set up SMS recovery" : "Manage account phone"}</Link>
           <form action="/api/guest/logout" method="post"><button className="button button-dark">Sign out</button></form>
         </div>
-        <GuestRecoveryCodes />
+        <RecoveryCodes />
       </section>
       <section className="form-stack" aria-labelledby="profile-bookings">
         <div className="section-heading profile-bookings-heading">

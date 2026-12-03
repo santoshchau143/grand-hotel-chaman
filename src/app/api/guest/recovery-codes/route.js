@@ -1,5 +1,5 @@
 import { requireGuest } from "@/lib/guests";
-import { createGuestRecoveryCodes } from "@/lib/guest-recovery";
+import { createRecoveryCodes, guestRecovery } from "@/lib/account-recovery";
 import { api, json } from "@/lib/http";
 
-export const POST = api(async (request) => createGuestRecoveryCodes(await requireGuest(), await json(request)));
+export const POST = api(async (request) => createRecoveryCodes(guestRecovery, await requireGuest(), await json(request)));

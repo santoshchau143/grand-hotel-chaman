@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { requestJSON, useHydrated } from "@/lib/client";
@@ -29,5 +30,6 @@ export default function AdminLogin() {
     <label>Password<input type="password" name="password" autoComplete="current-password" maxLength="72" required /></label>
     {error && <p className="notice error" role="alert">{error}</p>}
     <button className="button button-dark" disabled={!ready || busy}>{busy ? "Signing in…" : "Sign in"}</button>
+    <Link className="text-link" href="/admin/forgot-password">Forgot password?</Link>
   </form>;
 }

@@ -5,13 +5,12 @@ import { useState } from "react";
 import PasswordField from "./PasswordField";
 import { requestJSON, useHydrated } from "@/lib/client";
 
-export default function RecoveryForm({ initialPhone }) {
+export default function RecoveryForm({ initialPhone, endpoint = "/api/guest/recovery-phone", backHref = "/my-bookings" }) {
   const ready = useHydrated();
   const [requestId, setRequestId] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [completed, setCompleted] = useState(false);
-  const endpoint = "/api/guest/recovery-phone";
 
   async function submit(event) {
     event.preventDefault();
@@ -35,7 +34,7 @@ export default function RecoveryForm({ initialPhone }) {
 
   if (completed) return <div className="form-stack">
     <p className="notice success" role="status">Your mobile number is verified for password recovery.</p>
-    <Link className="button button-dark" href="/my-bookings">Back to my bookings</Link>
+    {backHref && <Link className="button button-dark" href={backHref}>Back to my bookings</Link>}
   </div>;
 
   return <form className="form-stack" method="post" onSubmit={submit} key={requestId ? "verify" : "request"}>

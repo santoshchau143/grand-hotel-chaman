@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { recoveryFields } from "./recovery-fields.js";
 
 const schema = new mongoose.Schema({
   email: { type: String, required: true, unique: true },
@@ -6,6 +7,10 @@ const schema = new mongoose.Schema({
   passwordHash: { type: String, required: true, select: false },
   failedAttempts: { type: Number, default: 0 },
   attemptWindow: Date,
+  ...recoveryFields,
 }, { timestamps: true });
+
+schema.index({ "passwordReset.requestId": 1 }, { sparse: true });
+schema.index({ recoveryPhone: 1 }, { sparse: true });
 
 export default mongoose.models.Admin || mongoose.model("Admin", schema);

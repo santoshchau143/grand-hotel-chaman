@@ -5,11 +5,10 @@ import { useState } from "react";
 import PasswordField from "./PasswordField";
 import { requestJSON, useHydrated } from "@/lib/client";
 
-const endpoint = "/api/guest/password-reset";
 const methods = { request: "POST", verify: "PATCH", password: "PUT" };
 const labels = { request: "Send OTP", verify: "Verify OTP", password: "Reset password" };
 
-export default function PasswordResetForm({ channels, loginHref }) {
+export default function PasswordResetForm({ channels, loginHref, staff = false }) {
   const ready = useHydrated();
   const [step, setStep] = useState("request");
   const [channel, setChannel] = useState(channels.sms ? "sms" : channels.email ? "email" : "backup");
@@ -19,6 +18,9 @@ export default function PasswordResetForm({ channels, loginHref }) {
   const [error, setError] = useState("");
   const byPhone = channel === "sms";
   const byBackup = channel === "backup";
+  const endpoint = staff ? "/api/admin/password-reset" : "/api/guest/password-reset";
+  const settings = staff ? "Staff account" : "My profile";
+  const passwordLimits = staff ? { minLength: 12, maxLength: 72 } : {};
 
   async function submit(event) {
     event.preventDefault();
@@ -82,23 +84,24 @@ export default function PasswordResetForm({ channels, loginHref }) {
         <input name="identifier" type={byPhone ? "tel" : "email"} autoComplete={byPhone ? "tel" : "email"}
           autoCapitalize="none" maxLength={byPhone ? 22 : 254} value={identifier}
           onChange={(event) => setIdentifier(event.target.value)} disabled={busy} required />
-        {byPhone && <small>Use the phone number you verified for SMS recovery in your profile.</small>}
+        {byPhone && <small>Use the phone number you verified for SMS recovery under {settings}.</small>}
       </label>
       {byBackup && <label>Backup code
         <input name="backupCode" autoComplete="off" autoCapitalize="characters" spellCheck={false} maxLength={64} disabled={busy} required />
-        <small>Use a code you saved from My profile.</small>
+        <small>Use a code you saved from {settings}.</small>
       </label>}
     </>}
     {step === "verify" && <>
       <p className="notice" role="status">{byPhone
         ? "If this phone number is verified for SMS recovery, you’ll receive a six-digit code by SMS."
-        : "If this email address is linked to a guest account, you’ll receive a six-digit code by email."} Enter it within 10 minutes.</p>
+        : `If this email address is linked to a ${staff ? "staff" : "guest"} account, you’ll receive a six-digit code by email.`} Enter it within 10 minutes.</p>
       <label>One-time code<input name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required /></label>
     </>}
     {(step === "password" || byBackup) && <>
       {!byBackup && <p className="notice success" role="status">Code verified. Choose a new password.</p>}
-      <PasswordField label="New password" autoComplete="new-password" newPassword hint />
-      <PasswordField label="Confirm new password" name="confirmPassword" autoComplete="new-password" newPassword />
+      <PasswordField label="New password" autoComplete="new-password" newPassword {...passwordLimits}
+        hint={staff ? "Use at least 12 characters and at most 72 bytes, with no spaces at either end." : true} />
+      <PasswordField label="Confirm new password" name="confirmPassword" autoComplete="new-password" newPassword {...passwordLimits} />
     </>}
     {error && <p className="notice error" role="alert">{error}</p>}
     <button className="button button-dark" disabled={!ready || busy}>{busy ? "Please wait…" : labels[byBackup ? "password" : step]}</button>

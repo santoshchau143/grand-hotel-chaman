@@ -1,6 +1,6 @@
 import Booking from "@/models/Booking";
 import Enquiry from "@/models/Enquiry";
-import { requireAdmin } from "@/lib/auth";
+import { adminSessionIsCurrent, requireAdmin, requireAdminAccount } from "@/lib/auth";
 import { bookingRooms, reference } from "@/lib/bookings";
 import { api, json, objectId, RequestError } from "@/lib/http";
 import { connectDB } from "@/lib/mongodb";
@@ -34,7 +34,7 @@ async function unreadNotifications() {
 }
 
 export const GET = api(async (request) => {
-  await requireAdmin();
+  const staff = await requireAdminAccount();
   const { connection: { db } } = await connectDB();
   if (request.nextUrl.searchParams.get("stream") !== "1") return unreadNotifications();
 
@@ -71,6 +71,7 @@ export const GET = api(async (request) => {
       };
       const sendSnapshot = async () => {
         const data = await unreadNotifications();
+        if (!await adminSessionIsCurrent(staff)) return stop();
         write("data: " + JSON.stringify(data) + "\n\n");
       };
 

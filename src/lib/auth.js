@@ -1,6 +1,9 @@
 import { cookies } from "next/headers";
 import { SignJWT, jwtVerify } from "jose";
+import { cache } from "react";
+import Admin from "../models/Admin.js";
 import { RequestError } from "./http.js";
+import { connectDB } from "./mongodb.js";
 
 export const adminCookie = "ghc_admin";
 export const guestCookie = "ghc_guest";
@@ -47,11 +50,24 @@ async function readSession(cookie, issuer) {
 }
 
 export function adminToken(admin) {
-  return signSession(admin._id, adminIssuer);
+  return signSession(admin._id, adminIssuer, { version: admin.sessionVersion ?? 0 });
 }
 
+export async function adminSessionIsCurrent({ id, version }) {
+  await connectDB();
+  const account = await Admin.findById(id).select("sessionVersion").lean();
+  return Boolean(account && (account.sessionVersion ?? 0) === version);
+}
+
+export const currentAdmin = cache(async () => {
+  const token = await readSession(adminCookie, adminIssuer);
+  if (!token) return null;
+  const session = { id: token.sub, version: token.version ?? 0 };
+  return await adminSessionIsCurrent(session) ? session : null;
+});
+
 export async function adminSession() {
-  return (await readSession(adminCookie, adminIssuer))?.sub ?? null;
+  return (await currentAdmin())?.id ?? null;
 }
 
 export function guestToken(guest) {
@@ -64,7 +80,11 @@ export async function guestSession() {
 }
 
 export async function requireAdmin() {
-  const id = await adminSession();
-  if (!id) throw new RequestError("Please sign in as an administrator.", 401);
-  return id;
+  return (await requireAdminAccount()).id;
+}
+
+export async function requireAdminAccount() {
+  const session = await currentAdmin();
+  if (!session) throw new RequestError("Please sign in as an administrator.", 401);
+  return session;
 }

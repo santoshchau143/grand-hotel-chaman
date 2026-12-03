@@ -15,16 +15,18 @@ Bookings made before guest accounts were introduced remain available to staff an
 
 Guests register with an email address and a unique 10-digit Indian mobile number. Both guest and staff sign-in accept the email address or mobile number and the account password. **Profile** shows the guest's contact details, recent bookings, and sign-out. Existing guests can add a mobile number under **Profile → Add mobile number**. Existing staff can add theirs under **Admin → Account** after signing in with email.
 
-## Guest password recovery
+## Password recovery
 
 Guests can generate one-time backup codes under **My profile → Password backup codes**. They enter their current password to generate a set. Save the codes when they appear. To reset later, use **Forgot password?** with the account email and one saved code. Generating a new set replaces the previous set.
 
 New and reset guest passwords are 6 to 12 characters. Existing passwords continue to work. Guests can verify their phone number under **My profile → Set up SMS recovery**. To reset a password by phone, open **Forgot password?**, select **SMS** if prompted, and enter the verified phone number. Enter the six-digit code to choose a new password. Email is available when configured.
 
+Staff can set up SMS recovery and generate one-time backup codes under **Admin → Account → Password recovery**. Staff reset their passwords from **Forgot password?** on the staff sign-in page. New staff passwords must have at least 12 characters and at most 72 bytes.
+
 - For email delivery, set `RESEND_API_KEY` and `RECOVERY_EMAIL_FROM` to an authorized sender on your Resend account. [Resend send-email documentation](https://resend.com/docs/api-reference/emails/send-email)
 - For SMS delivery, set `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and `TWILIO_MESSAGING_SERVICE_SID`. Configure the service and sender for OTP delivery to Indian mobile numbers. [Twilio Messages documentation](https://www.twilio.com/docs/messaging/api/message-resource)
 
-Set these variables in `.env.local` for local testing or in the deployment environment. Restart the development server or redeploy after updating them. **Forgot password?** lists email, SMS and saved backup codes. Email and SMS become selectable when their respective providers are configured. Email codes go to the account email. SMS codes go to the mobile number first verified under **My profile → Set up SMS recovery**. Codes sent by email or SMS expire after 10 minutes, with five guesses per code. Completing a reset signs out the guest's existing sessions.
+Set these variables in `.env.local` for local testing or in the deployment environment. In Vercel, add them to **Settings → Environment Variables** for the deployment environment and redeploy. **Forgot password?** lists email, SMS and saved backup codes. Email and SMS become selectable when their respective providers are configured. Email codes go to the account email. SMS codes go to the mobile number first verified in the guest or staff account settings. Codes sent by email or SMS expire after 10 minutes, with five guesses per code. Completing a reset signs out existing sessions for that account.
 
 ## Run locally
 

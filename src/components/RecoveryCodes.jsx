@@ -4,7 +4,7 @@ import { useState } from "react";
 import { requestJSON, useHydrated } from "@/lib/client";
 import PasswordField from "./PasswordField";
 
-export default function GuestRecoveryCodes() {
+export default function RecoveryCodes({ endpoint = "/api/guest/recovery-codes" }) {
   const ready = useHydrated();
   const [codes, setCodes] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -17,7 +17,7 @@ export default function GuestRecoveryCodes() {
     setBusy(true);
     setError("");
     try {
-      const result = await requestJSON("/api/guest/recovery-codes", { password });
+      const result = await requestJSON(endpoint, { password });
       form.reset();
       setCodes(result.codes);
     } catch (failure) {
