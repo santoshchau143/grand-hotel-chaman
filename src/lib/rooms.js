@@ -1,7 +1,7 @@
 import Room from "../models/Room.js";
 import Booking from "../models/Booking.js";
 import { connectDB } from "./mongodb.js";
-import { photos, roomTypes } from "./hotel.js";
+import { hotelToday, photos, roomTypes } from "./hotel.js";
 import { field, integer, RequestError } from "./http.js";
 
 export function blockingBookings({ checkIn, checkOut } = {}, now = new Date()) {
@@ -36,7 +36,7 @@ export async function publicRooms({ guests, stay, availableOnly = false } = {}) 
   if (!process.env.MONGODB_URI) return [];
   await connectDB();
   const filter = { active: true };
-  if (availableOnly) filter._id = { $nin: await bookedRoomIds(stay) };
+  if (availableOnly) filter._id = { $nin: await bookedRoomIds(stay ?? { checkIn: hotelToday() }) };
   if (guests) filter.capacity = { $gte: guests };
   return Room.find(filter).select("number type price capacity image active demo").sort({ price: 1, number: 1 }).lean();
 }

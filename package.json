@@ -12,6 +12,10 @@
     "start": "next start",
     "lint": "eslint",
     "test": "node --test tests/password-recovery.test.mjs",
+    "test:e2e": "playwright test",
+    "test:e2e:headed": "playwright test --headed",
+    "test:e2e:ui": "playwright test --ui",
+    "test:report": "playwright show-report .local/playwright/local/html",
     "seed": "node --env-file-if-exists=.env.local scripts/seed.mjs"
   },
   "dependencies": {
@@ -26,6 +30,7 @@
     "react-dom": "^19.2.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "@tailwindcss/postcss": "^4.0.0",
     "eslint": "^9.0.0",
     "eslint-config-next": "^16.2.0",

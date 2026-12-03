@@ -1,5 +1,5 @@
 const nextConfig = {
-  serverExternalPackages: ["nodemailer"],
+  serverExternalPackages: ["nodemailer", "razorpay"],
 };
 
 export default nextConfig;

@@ -49,6 +49,20 @@ To test this flow locally, run `npm run build` followed by `npm test`. The suite
 
 A replica set is required because reserving a room and updating the payment record use MongoDB transactions. For a fresh local test replica set, run `mongod --replSet hoteldev --port 27028 --bind_ip localhost --dbpath <existing-empty-data-directory>`, then run `mongosh --port 27028 --eval "rs.initiate()"` once. Use `mongodb://localhost:27028/grand_hotel_chaman?replicaSet=hoteldev&directConnection=true` as your local URI.
 
+## Browser tests
+
+Run these commands from the project root with the local MongoDB replica set running.
+
+```powershell
+npx playwright install chromium
+npm run build
+npm run test:e2e
+npm run test:e2e:headed
+npm run test:report
+```
+
+Use `npm run test:e2e:ui` for Playwright UI mode. The suite starts its own server on loopback port 3199, creates and removes a randomly named local database, and uses isolated OTP and Razorpay fixtures. Set `TEST_MONGODB_URI` in the shell if your local replica set uses a different address. See the [test report](TEST_REPORT.md) for the separate, read-only production smoke command.
+
 ## Razorpay
 
 - Begin with Razorpay Test Mode. Set `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and a separate `RAZORPAY_WEBHOOK_SECRET`.
