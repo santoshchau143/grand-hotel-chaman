@@ -21,6 +21,8 @@ export default function PasswordResetForm({ channels, loginHref, staff = false }
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [seconds, startCountdown] = useOtpCountdown();
+  const [expirySeconds, startExpiryCountdown] = useOtpCountdown();
+  const codeExpired = step === "verify" && expirySeconds === 0;
   const byPhone = channel === "sms";
   const endpoint = staff ? "/api/admin/password-reset" : "/api/guest/password-reset";
   const settings = staff ? "Staff account" : "My profile";
@@ -36,6 +38,7 @@ export default function PasswordResetForm({ channels, loginHref, staff = false }
     setRequestId(response.requestId);
     setNotice(response.message);
     startCountdown(response.resendAfter);
+    startExpiryCountdown(response.expiresIn);
     setStep("verify");
   }
 
@@ -103,8 +106,10 @@ export default function PasswordResetForm({ channels, loginHref, staff = false }
     </>}
     {step === "verify" && <>
       <p className="notice" role="status">{notice} Enter it within 5 minutes.</p>
+      {codeExpired ? <p className="notice" role="status">Your code expired. Request a new code.</p>
+        : <p>Code expires in <span role="timer" className="tabular-nums">{Math.floor(expirySeconds / 60)}:{String(expirySeconds % 60).padStart(2, "0")}</span></p>}
       <label>Six-digit OTP<input name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}"
-        maxLength={6} disabled={Boolean(busy)} required /></label>
+        maxLength={6} disabled={Boolean(busy) || codeExpired} required /></label>
     </>}
     {step === "password" && <>
       <p className="notice success" role="status">Code verified. Choose a new password.</p>
@@ -112,7 +117,7 @@ export default function PasswordResetForm({ channels, loginHref, staff = false }
       <PasswordField label="Confirm new password" name="confirmPassword" autoComplete="new-password" newPassword />
     </>}
     {error && <p className="notice error" role="alert">{error}</p>}
-    <button className="button button-dark" disabled={!ready || Boolean(busy) || !channel}>
+    <button className="button button-dark" disabled={!ready || Boolean(busy) || !channel || codeExpired}>
       {busy ? "Please wait…" : labels[step]}
     </button>
     {step === "verify" && <div className="actions">

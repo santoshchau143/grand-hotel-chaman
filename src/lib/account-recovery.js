@@ -181,9 +181,12 @@ async function requestPasswordReset(recovery, input) {
         console.error("Password reset delivery failed:", recovery.scope, error.name);
       }
     });
+  } else {
+    console.warn("[otp] password reset request rate limited", { scope: recovery.scope, channel });
   }
 
-  return { requestId, resendAfter, message: "If the contact is verified for this account, we’ll send a six-digit code." };
+  return { requestId, resendAfter, expiresIn: otpLifetime / 1000,
+    message: "If the contact is verified for this account, we’ll send a six-digit code." };
 }
 
 async function verifyPasswordResetCode(recovery, input) {
@@ -228,6 +231,7 @@ async function resetPassword(recovery, input, grant) {
     "passwordReset.grantExpiresAt": { $gt: new Date() },
   }, {
     $set: { passwordHash, failedAttempts: 0 },
+    $currentDate: { passwordChangedAt: true },
     $inc: { sessionVersion: 1 },
     $unset: { passwordReset: "", phoneVerification: "", emailVerification: "", attemptWindow: "" },
   });

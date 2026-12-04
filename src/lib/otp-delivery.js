@@ -41,7 +41,7 @@ export function recoveryChannels() {
   return { email: Boolean(providerConfig("email")), sms: Boolean(providerConfig("sms")) };
 }
 
-async function sendEmail(config, recipient, message) {
+async function sendEmail(config, recipient, message, code, purpose) {
   const { GMAIL_SMTP_USER: user, GMAIL_SMTP_APP_PASSWORD: pass } = config;
   mailTransport ??= nodemailer.createTransport({
     host: "smtp.gmail.com",
@@ -57,6 +57,15 @@ async function sendEmail(config, recipient, message) {
     to: recipient,
     subject: "Your hotel account code",
     text: message,
+    html: `
+      <div style="background:#f5f1e9;padding:24px;font-family:Arial,sans-serif;color:#211d18">
+        <div style="max-width:480px;margin:auto;background:#fffaf2;padding:24px;border:1px solid #dfd3bd;border-radius:8px">
+          <h1 style="font-family:Georgia,serif;font-size:26px;margin:0 0 20px">The Grand Hotel Chaman</h1>
+          <p>Your ${purpose} code is</p>
+          <p style="font-size:30px;font-weight:bold;letter-spacing:5px;margin:16px 0">${code}</p>
+          <p>This code expires in 5 minutes. If you did not request it, you can ignore this email.</p>
+        </div>
+      </div>`,
   });
   return { accepted: result.accepted?.includes(recipient) === true };
 }
@@ -86,7 +95,7 @@ export async function deliverCode(channel, recipient, code, purpose, scope) {
   const details = { channel, purpose, scope };
   let result;
   try {
-    result = channel === "email" ? await sendEmail(config, recipient, message) : await sendSms(config, recipient, message);
+    result = channel === "email" ? await sendEmail(config, recipient, message, code, purpose) : await sendSms(config, recipient, message);
   } catch (error) {
     console.error("[otp] provider request failed", {
       ...details,

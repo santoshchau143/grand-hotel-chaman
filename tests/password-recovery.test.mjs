@@ -198,8 +198,9 @@ test("password recovery through the built app", { timeout: 120_000 }, async (t) 
     }
     async function start(account, channel, identifier = channel === "email" ? account.email : account.phone) {
       const result = await (await request(recoveryPath(account), post({ channel, identifier }))).json();
-      assert.deepEqual(Object.keys(result).sort(), ["message", "requestId", "resendAfter"]);
+      assert.deepEqual(Object.keys(result).sort(), ["expiresIn", "message", "requestId", "resendAfter"]);
       assert.equal(result.resendAfter, 60);
+      assert.equal(result.expiresIn, 300);
       return result;
     }
     async function finish(account, requestId, code, oldSession) {
@@ -215,8 +216,11 @@ test("password recovery through the built app", { timeout: 120_000 }, async (t) 
       const currentPassword = account.password;
       const nextPassword = password();
       const input = { requestId, password: nextPassword, confirmPassword: nextPassword };
+      const startedAt = Date.now();
       await request(route, put(input, grant));
       await request(route, put(input, grant, 401));
+      const stored = await db.collection(account === staff ? "admins" : "guests").findOne({ email: account.email });
+      assert.ok(stored.passwordChangedAt >= new Date(startedAt));
       if (account === staff) {
         await request("/api/admin/notifications", { cookie: oldSession, status: 401 });
       } else {

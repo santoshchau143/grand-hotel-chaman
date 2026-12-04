@@ -17,6 +17,7 @@ const challenge = new mongoose.Schema({
 
 export const recoveryFields = {
   sessionVersion: { type: Number, default: 0 },
+  passwordChangedAt: { type: Date, select: false },
   recoveryEmail: String,
   recoveryPhone: String,
   recoveryPhoneClaim: { type: String, unique: true, sparse: true, select: false },

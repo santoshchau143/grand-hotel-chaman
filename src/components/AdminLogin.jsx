@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { requestJSON, useHydrated } from "@/lib/client";
+import PasswordField from "./PasswordField";
 
 export default function AdminLogin() {
   const router = useRouter();
@@ -27,7 +28,7 @@ export default function AdminLogin() {
 
   return <form className="panel form-stack" method="post" onSubmit={submit}>
     <label>Email or mobile number<input name="identifier" autoComplete="username" autoCapitalize="none" maxLength={254} required /></label>
-    <label>Password<input type="password" name="password" autoComplete="current-password" maxLength="72" required /></label>
+    <PasswordField />
     {error && <p className="notice error" role="alert">{error}</p>}
     <button className="button button-dark" disabled={!ready || busy}>{busy ? "Signing in…" : "Sign in"}</button>
     <Link className="text-link" href="/admin/forgot-password">Forgot password?</Link>

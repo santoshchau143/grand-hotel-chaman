@@ -201,11 +201,6 @@ input[type="radio"], input[type="checkbox"] { accent-color: #806022; width: 17px
 .staff-account { max-width: 475px; }
 .recovery-contact { border-top: 1px solid var(--line); padding-top: 12px; overflow-wrap: anywhere; }
 .recovery-contact h3 { font-size: 1.3rem; }
-.password-field { display: grid; gap: 4px; }
-.password-input { position: relative; }
-.password-input input { padding-right: 48px; }
-.password-input button { position: absolute; inset: 2px 3px 2px auto; width: 42px; border-radius: 4px; font-size: 1.1rem; }
-.password-input button:hover { background: #f3ebdc; }
 .guest-tools { justify-content: space-between; }
 .guest-history { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 16px; }
 .guest-stay-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }

@@ -2,7 +2,7 @@ import { defineConfig, devices } from "@playwright/test";
 
 const production = process.env.E2E_PRODUCTION_SMOKE === "1";
 const reportFolder = production ? ".local/playwright/production" : ".local/playwright/local";
-const publicSpecs = production ? /production[.]spec[.]js$/ : /(?:navigation|responsive)[.]spec[.]js$/;
+const publicSpecs = production ? /(?:production|password-visibility)[.]spec[.]js$/ : /(?:navigation|responsive|password-visibility)[.]spec[.]js$/;
 
 export default defineConfig({
   testDir: "./tests",
@@ -23,7 +23,7 @@ export default defineConfig({
       use: { screenshot: "only-on-failure", video: "retain-on-failure", trace: "retain-on-failure" } },
     ...production ? [] : [
       // These flows carry synthetic sign-in cookies, passwords or OTPs.
-      { name: "accounts-and-transactions", testIgnore: /(?:navigation|responsive|production)[.]spec[.]js$/ },
+      { name: "accounts-and-transactions", testIgnore: [publicSpecs, /production[.]spec[.]js$/] },
     ],
   ],
 });
