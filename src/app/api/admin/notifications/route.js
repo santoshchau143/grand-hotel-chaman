@@ -35,9 +35,12 @@ async function unreadNotifications() {
 
 export const GET = api(async (request) => {
   const staff = await requireAdminAccount();
-  const { connection: { db } } = await connectDB();
   if (request.nextUrl.searchParams.get("stream") !== "1") return unreadNotifications();
+  if (process.env.NEXT_PUBLIC_STAFF_NOTIFICATION_POLLING === "1") {
+    return new Response(null, { status: 204, headers: { "Cache-Control": "private, no-store" } });
+  }
 
+  const { connection: { db } } = await connectDB();
   const { operationTime } = await db.command({ ping: 1 });
   const changes = db.watch([{
     $match: {

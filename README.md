@@ -111,6 +111,8 @@ See the [Vercel CLI deployment guide](https://vercel.com/docs/projects/deploy-fr
 
 ## Deploy to Netlify
 
+See the [Netlify deployment guide](NETLIFY_DEPLOYMENT.md) for preview-first setup, environment scopes, provider verification, release gates and rollback.
+
 1. Import this GitHub repository into Netlify. The root `netlify.toml` sets Node.js 24, `npm run build`, and the `.next` publish directory. Netlify's Next.js adapter handles server-rendered pages and API routes. [Next.js on Netlify](https://docs.netlify.com/build/frameworks/framework-setup-guides/nextjs/overview/)
 2. In Netlify's environment variables, set `MONGODB_URI` to a MongoDB Atlas replica set URI that includes the production database name. Configure Atlas network access for the deployment and use a database user with access to that database. Set an independent production `JWT_SECRET` with at least 32 random characters. Make both variables available to Functions in the Production deploy context. [Netlify environment variables](https://docs.netlify.com/build/environment-variables/overview/) · [MongoDB Atlas connection setup](https://www.mongodb.com/docs/atlas/driver-connection/)
 3. For this release on an existing database, follow the guest phone migration cutover above. For a new installation only, provision the initial staff account using the seed script and enter the hotel's room inventory in **Admin → Rooms**. [Environment variable names](.env.example)
