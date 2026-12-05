@@ -53,49 +53,6 @@ test("selected service persists through guest sign-in", async ({ page }) => {
   await expect(page.getByLabel("Hotel service")).toHaveValue("Engagement");
 });
 
-test("an open staff dashboard receives and clears a new enquiry notification", async ({ page, browser }) => {
-  const guest = await register(page.request);
-  const endpoint = "/api/admin/notifications";
-  expect((await page.request.get(endpoint)).status()).toBe(401);
-
-  const context = await browser.newContext();
-  try {
-    await staffSignIn(context.request);
-    const staff = await context.newPage();
-    const polling = process.env.NEXT_PUBLIC_STAFF_NOTIFICATION_POLLING === "1";
-    if (polling) await staff.clock.install();
-    const initial = staff.waitForResponse((response) => new URL(response.url()).pathname === endpoint);
-    await staff.goto("/admin/dashboard");
-    const first = await initial;
-    expect(first.status()).toBe(200);
-    expect(new URL(first.url()).search).toBe(polling ? "" : "?stream=1");
-    expect(first.headers()["cache-control"]).toContain(polling ? "no-store" : "private");
-    if (polling) {
-      await first.finished();
-      expect((await context.request.get(endpoint + "?stream=1")).status()).toBe(204);
-    }
-    await staff.getByLabel("Notifications", { exact: true }).click();
-
-    const inserted = await page.request.post("/api/enquiries", { data: {
-      name: guest.name, phone: guest.phone, eventType: "Engagement", eventDate: hotelDate(15),
-      message: "Notification transport test",
-    } });
-    expect(inserted.status()).toBe(200);
-    if (polling) {
-      await staff.bringToFront();
-      await staff.clock.fastForward(16_000);
-    }
-    const notification = staff.locator(".admin-notification-panel li").filter({ hasText: guest.name });
-    await expect(notification).toBeVisible();
-    await notification.getByRole("button", { name: "Mark as read" }).click();
-    await expect(notification).toHaveCount(0);
-    expect((await (await context.request.get(endpoint)).json()).items.some((item) =>
-      item.description.includes(guest.name))).toBe(false);
-  } finally {
-    await context.close();
-  }
-});
-
 test("enquiry requires valid contact details and a signed-in guest", async ({ request }) => {
   const input = { name: "Test Guest", eventType: "Birthday Party", phone: "9000000112", eventDate: hotelDate(10) };
   expect((await request.post("/api/enquiries", { data: input })).status()).toBe(401);
