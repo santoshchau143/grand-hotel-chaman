@@ -31,11 +31,11 @@ export function newAccountPassword({ password, confirmPassword }) {
   return password;
 }
 
-export function signInAccount(model, input) {
-  return authenticateAccount(model, signInFilter(input.identifier ?? input.email ?? input.phone), loginPassword(input.password));
+export function signInAccount(model, input, reportFailure) {
+  return authenticateAccount(model, signInFilter(input.identifier ?? input.email ?? input.phone), loginPassword(input.password), reportFailure);
 }
 
-export async function authenticateAccount(model, identity, password) {
+export async function authenticateAccount(model, identity, password, reportFailure) {
   await connectDB();
   const now = new Date();
   const stale = new Date(+now - windowMs);
@@ -50,8 +50,19 @@ export async function authenticateAccount(model, identity, password) {
     },
   }], { updatePipeline: true }).select("+passwordHash");
 
-  const valid = await bcrypt.compare(password, account?.passwordHash ?? dummyHash);
-  if (!account || !valid) throw new RequestError("Invalid sign-in or too many attempts. Try again later.", 401);
+  const hash = account?.passwordHash;
+  let valid;
+  try {
+    valid = await bcrypt.compare(password, hash ?? dummyHash);
+  } catch (error) {
+    reportFailure?.("password_comparison_failed");
+    throw error;
+  }
+  if (!account || !hash || !valid) {
+    if (!account) reportFailure?.("account_lookup", identity);
+    else reportFailure?.(/^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$/.test(hash ?? "") ? "invalid_credentials" : "password_comparison_failed");
+    throw new RequestError("Invalid sign-in or too many attempts. Try again later.", 401);
+  }
   await model.updateOne({ _id: account._id }, { $set: { failedAttempts: 0 }, $unset: { attemptWindow: "" } });
   return account;
 }

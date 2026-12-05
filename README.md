@@ -99,6 +99,8 @@ Use `npm run test:e2e:ui` for Playwright UI mode. The suite starts its own serve
 
 ## Deploy to Vercel
 
+Staff sign-in uses the password hash in the `admins` collection of the database selected by the deployment's `MONGODB_URI`. `ADMIN_PASSWORD` is used only to create an account during seeding. Local and production staff passwords can differ. Sign in with the existing production password, then verify staff recovery contacts in **Account** so **Forgot password?** can deliver a code through a configured channel.
+
 Vercel detects Next.js from the project root. Use the default build and output settings. Select Node.js 24.x in the Vercel project settings to match the local runtime used for this project.
 
 1. Run `npx vercel link` from the project root and choose the Vercel project. Deploy from the CLI to upload the current workspace. For automatic deployments from GitHub, connect the repository and push the desired revision.

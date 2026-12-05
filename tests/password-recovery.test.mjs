@@ -293,6 +293,49 @@ test("password recovery through the built app", { timeout: 120_000 }, async (t) 
       );
     }
 
+    await t.test("staff login accepts either identifier and keeps failure diagnostics private", async () => {
+      const path = "/api/admin/login";
+      const missingEmail = "missing-staff@example.test";
+      const badHashEmail = "missing-staff-hash@example.test";
+      const incorrectPassword = password();
+      const admins = db.collection("admins");
+      const { passwordHash } = await admins.findOne({ email: staff.email });
+      await admins.insertOne({ email: badHashEmail });
+
+      async function rejected(identifier, password) {
+        const response = await request(path, post({ identifier, password }, undefined, 401));
+        assert.deepEqual(await response.json(), { error: "Invalid sign-in or too many attempts. Try again later." });
+        assert.equal(response.headers.get("set-cookie"), null);
+      }
+
+      await rejected(missingEmail, incorrectPassword);
+      await rejected(badHashEmail, incorrectPassword);
+      await admins.updateOne({ email: staff.email }, { $set: { failedAttempts: 9, attemptWindow: new Date() } });
+      await rejected(staff.email, incorrectPassword);
+      await rejected("+91" + staff.phone, staff.password);
+      assert.equal((await admins.findOne({ email: staff.email })).failedAttempts, 10);
+
+      await admins.updateOne({ email: staff.email }, { $set: { attemptWindow: new Date(Date.now() - 16 * 60_000) } });
+      for (const identifier of [" " + staff.email.toUpperCase() + " ", "+91 " + staff.phone]) {
+        const response = await request(path, post({ identifier, password: staff.password }));
+        const header = response.headers.get("set-cookie");
+        assert.match(header, /^ghc_admin=/);
+        assert.match(header, /HttpOnly/i);
+        assert.match(header, /Secure/i);
+        assert.match(header, /SameSite=Strict/i);
+        await request("/api/admin/notifications", { cookie: authCookie(response) });
+      }
+      const account = await admins.findOne({ email: staff.email });
+      assert.equal(account.failedAttempts, 0);
+      assert.ok(account.passwordHash === passwordHash);
+
+      const reasons = ["account_not_found", "password_comparison_failed", "invalid_credentials", "rate_limited"];
+      for (let i = 0; i < 75 && reasons.some((reason) => !output.includes(reason)); i++) await delay(40);
+      for (const reason of reasons) assert.ok(output.includes(reason), "Missing sanitized reason " + reason);
+      assert.ok([staff.email, staff.phone, staff.password, missingEmail, badHashEmail, incorrectPassword, passwordHash]
+        .every((sensitiveValue) => !output.includes(sensitiveValue)), "Staff sign-in logs contained sensitive data");
+    });
+
     await t.test("login pages link to OTP recovery and backup endpoints are removed", async () => {
       const user = await (await request("/login")).text();
       const admin = await (await request("/admin/login")).text();
