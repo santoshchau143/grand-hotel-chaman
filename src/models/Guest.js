@@ -1,15 +1,21 @@
 import mongoose from "mongoose";
 import { recoveryFields } from "./recovery-fields.js";
+import { guestCollection, guestPhoneIndex } from "../lib/guest-constraints.js";
+import { guestPhonePattern, normalizeGuestPhone } from "../lib/guest-phone.js";
 
 const schema = new mongoose.Schema({
   name: { type: String, required: true },
-  email: { type: String, required: true, unique: true },
-  phone: { type: String, required: true, unique: true, sparse: true, match: /^[6-9]\d{9}$/ },
+  email: String,
+  phone: {
+    type: String, required: true, unique: true, index: { name: guestPhoneIndex }, match: guestPhonePattern,
+    set: (value) => normalizeGuestPhone(value),
+  },
   passwordHash: { type: String, required: true, select: false },
   failedAttempts: { type: Number, default: 0 },
   attemptWindow: Date,
   ...recoveryFields,
-}, { timestamps: true });
+  phoneChange: recoveryFields.phoneVerification,
+}, { timestamps: true, collection: guestCollection, autoIndex: false, autoCreate: false });
 
 schema.index({ "passwordReset.requestId": 1 }, { sparse: true });
 schema.index({ recoveryPhone: 1 }, { sparse: true });

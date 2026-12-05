@@ -8,12 +8,12 @@ export const metadata = { title: "Forgot Password", robots: { index: false } };
 
 export default async function ForgotPasswordPage({ searchParams }) {
   const { next } = await searchParams;
-  const channels = recoveryChannels();
+  const { sms } = recoveryChannels();
   const loginHref = accountLink("/login", next);
   return <>
-    <PageIntro title="Reset your password">Get a one-time code at your verified email address or mobile number.</PageIntro>
+    <PageIntro title="Reset your password">Get a one-time code by SMS on your verified mobile number.</PageIntro>
     <section className="section"><div className="shell panel guest-auth form-stack">
-      <PasswordResetForm channels={channels} loginHref={loginHref} />
+      <PasswordResetForm channels={{ sms }} loginHref={loginHref} />
       <Link className="text-link" href={loginHref}>Back to sign-in</Link>
     </div></section>
   </>;

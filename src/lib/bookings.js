@@ -8,7 +8,7 @@ import { stayDates } from "./dates.js";
 import { field, integer, objectId, phone, RequestError } from "./http.js";
 import { hotelToday, maxGuestsPerRoom, maxRoomsPerBooking, nightMs } from "./hotel.js";
 
-export const holdMinutes = 15;
+const holdMinutes = 15;
 
 async function lockRoom(roomId, session, activeOnly = true) {
   const filter = { _id: roomId };

@@ -7,6 +7,7 @@ import PasswordField from "./PasswordField";
 import { useOtpCountdown } from "./useOtpCountdown";
 import { requestJSON, useHydrated } from "@/lib/client";
 import { passwordIssue } from "@/lib/password-policy";
+import { guestPhoneMaxLength, normalizeGuestPhone } from "@/lib/guest-phone";
 
 const labels = { request: "Send OTP", verify: "Verify OTP", password: "Reset password" };
 
@@ -34,7 +35,12 @@ export default function PasswordResetForm({ channels, loginHref, staff = false }
   }, [step, router, loginHref]);
 
   async function sendCode() {
-    const response = await requestJSON(endpoint, { identifier, channel });
+    const contact = staff ? identifier : normalizeGuestPhone(identifier);
+    if (!staff && !contact) {
+      setError("Enter a valid Indian mobile number.");
+      return;
+    }
+    const response = await requestJSON(endpoint, { identifier: contact, channel });
     setRequestId(response.requestId);
     setNotice(response.message);
     startCountdown(response.resendAfter);
@@ -84,7 +90,7 @@ export default function PasswordResetForm({ channels, loginHref, staff = false }
 
   return <form className="form-stack" method="post" onSubmit={submit} key={step + requestId}>
     {step === "request" && <>
-      <fieldset className="choice-list" disabled={Boolean(busy)}>
+      {staff && <fieldset className="choice-list" disabled={Boolean(busy)}>
         <legend>Send a code to</legend>
         <label className="choice">
           <input type="radio" name="delivery" value="email" checked={channel === "email"} disabled={!channels.email}
@@ -96,13 +102,13 @@ export default function PasswordResetForm({ channels, loginHref, staff = false }
             onChange={() => { setChannel("sms"); setIdentifier(""); setError(""); }} />
           <span>Mobile number{!channels.sms && <small>Currently unavailable</small>}</span>
         </label>
-      </fieldset>
+      </fieldset>}
       {channel ? <label>{byPhone ? "Mobile number" : "Email address"}
         <input name="identifier" type={byPhone ? "tel" : "email"} autoComplete={byPhone ? "tel" : "email"}
-          autoCapitalize="none" maxLength={byPhone ? 22 : 254} value={identifier}
+          placeholder={staff ? undefined : "+91 98765 43210"} autoCapitalize="none" maxLength={staff ? (byPhone ? 22 : 254) : guestPhoneMaxLength} value={identifier}
           onChange={(event) => setIdentifier(event.target.value)} disabled={Boolean(busy)} required />
         <small>Use the contact you verified for recovery under {settings}.</small>
-      </label> : <p className="notice">Password recovery is currently unavailable. Contact the hotel for help.</p>}
+      </label> : <p className="notice">{staff ? "Password recovery" : "SMS password recovery"} is currently unavailable. Contact the hotel for help.</p>}
     </>}
     {step === "verify" && <>
       <p className="notice" role="status">{notice} Enter it within 5 minutes.</p>

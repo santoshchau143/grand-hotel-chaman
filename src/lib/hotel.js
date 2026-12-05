@@ -6,12 +6,12 @@ export const hotel = {
 };
 
 export const services = [
-  { name: "Restaurant", description: "Stop by for a meal during your stay or while travelling through Basti." },
-  { name: "Birthday Party", description: "Get together with friends and family to celebrate a birthday." },
-  { name: "Engagement", description: "Bring both families together to celebrate your engagement." },
-  { name: "Conference Hall", description: "Enquire about space for a meeting, presentation or business gathering." },
-  { name: "Reception", description: "Host your wedding reception with family and friends." },
-  { name: "Marriage Party", description: "Ask our team about hosting your wedding celebration." },
+  { name: "Restaurant", description: "Enjoy a meal with your family and friends.", restaurant: true },
+  { name: "Birthday Party", description: "Celebrate birthdays and special moments with your loved ones.", venue: "hall" },
+  { name: "Engagement", description: "Host a memorable engagement celebration with both families.", venue: "exterior" },
+  { name: "Conference Hall", description: "Organize business meetings, conferences and professional gatherings.", venue: "hall" },
+  { name: "Reception", description: "Celebrate your wedding reception with family and friends.", venue: "exterior" },
+  { name: "Marriage Party", description: "Host your wedding celebration at The Grand Hotel Chaman.", venue: "exterior" },
 ];
 
 export const roomTypes = ["AC Room", "Non-AC Room"];

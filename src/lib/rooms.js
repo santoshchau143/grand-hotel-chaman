@@ -32,13 +32,14 @@ export async function bookedRoomIds(stay, ids) {
   return rows.map(({ _id }) => _id);
 }
 
-export async function publicRooms({ guests, stay, availableOnly = false } = {}) {
+export async function publicRooms({ guests, stay, availableOnly = false, includeAmenities = false } = {}) {
   if (!process.env.MONGODB_URI) return [];
   await connectDB();
   const filter = { active: true };
   if (availableOnly) filter._id = { $nin: await bookedRoomIds(stay ?? { checkIn: hotelToday() }) };
   if (guests) filter.capacity = { $gte: guests };
-  return Room.find(filter).select("number type price capacity image active demo").sort({ price: 1, number: 1 }).lean();
+  const fields = "number type price capacity image active demo" + (includeAmenities ? " amenities" : "");
+  return Room.find(filter).select(fields).sort({ price: 1, number: 1 }).lean();
 }
 
 export function roomFields(input) {

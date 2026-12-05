@@ -5,3 +5,7 @@ node_modules/
 .vercel/
 .netlify/
 .local/
+/coverage/
+/playwright-report/
+/test-results/
+npm-debug.log*

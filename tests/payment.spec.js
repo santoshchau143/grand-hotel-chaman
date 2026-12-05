@@ -47,12 +47,20 @@ test("dismissing a Razorpay checkout lets the guest switch to Pay at Counter", a
   const guest = await register(page.request);
   await page.route("https://checkout.razorpay.com/v1/checkout.js", (route) => route.fulfill({
     contentType: "application/javascript",
-    body: "window.Razorpay = class { constructor(options) { this.options = options; } on() {} open() { this.options.modal.ondismiss(); } };",
+    body: `window.Razorpay = class {
+      constructor(options) { this.options = options; }
+      on() {}
+      open() {
+        window.testRazorpayPrefill = this.options.prefill;
+        this.options.modal.ondismiss();
+      }
+    };`,
   }));
   await openCheckout(page, guest, 23);
   await page.getByRole("radio", { name: /UPI/i }).check();
   await page.getByRole("button", { name: /via Razorpay/ }).click();
   await expect(page.getByRole("link", { name: "View payment status" })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.testRazorpayPrefill)).toEqual({ name: guest.name, contact: "+91" + guest.phone });
   await page.getByRole("radio", { name: /Pay at Counter/ }).check();
   await page.getByRole("button", { name: "Confirm booking" }).click();
   await expect(page).toHaveURL(/booking-success/);

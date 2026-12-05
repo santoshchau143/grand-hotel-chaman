@@ -23,7 +23,7 @@ export async function openCheckout(page, guest, offset = 1) {
   await page.getByLabel("Total guests").fill("2");
   await page.getByRole("button", { name: "Check availability" }).click();
   await expect(page.getByRole("checkbox").first()).toBeChecked();
-  await page.getByLabel("Phone number").fill(guest.phone);
+  await expect(page.getByLabel("Phone number")).toHaveValue("+91" + guest.phone);
   await page.getByLabel(/Special request/).fill("Automated testing");
   await page.getByRole("button", { name: "Review booking" }).click();
   await expect(page).toHaveURL("/checkout");

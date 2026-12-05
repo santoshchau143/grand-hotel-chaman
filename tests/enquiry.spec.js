@@ -1,14 +1,15 @@
 import { test, expect } from "@playwright/test";
 import { hotelDate, register, staffSignIn, withDatabase } from "./e2e/support.js";
 
-test("guest submits service enquiries and staff sees and records a response", async ({ page, browser }) => {
+test("guest submits all service cards and staff sees and records a response", async ({ page, browser }) => {
   const guest = await register(page.request);
-  const events = ["Marriage Party", "Birthday Party", "Conference Hall", "Restaurant"];
+  const events = ["Marriage Party", "Birthday Party", "Conference Hall", "Restaurant", "Engagement", "Reception"];
   for (const eventType of events) {
-    await page.goto("/contact?event=" + encodeURIComponent(eventType));
+    await page.goto("/services");
+    await page.locator(".service-card").filter({ has: page.getByRole("heading", { name: eventType, exact: true }) }).getByRole("link").click();
     await expect(page.getByLabel("Hotel service")).toHaveValue(eventType);
-    await page.getByLabel("Full name").fill(guest.name);
-    await page.getByLabel("Phone number").fill(guest.phone);
+    await expect(page.getByLabel("Full name")).toHaveValue(guest.name);
+    await expect(page.getByLabel("Phone number")).toHaveValue("+91" + guest.phone);
     await page.getByLabel("Preferred date").fill(hotelDate(12));
     await page.getByLabel(/Tell us what you need/).fill("Automated testing. 50 guests. New Delhi, India.");
     await page.getByRole("button", { name: "Send enquiry" }).click();
@@ -37,6 +38,19 @@ test("guest submits service enquiries and staff sees and records a response", as
   } finally {
     await context.close();
   }
+});
+
+test("selected service persists through guest sign-in", async ({ page }) => {
+  const guest = await register(page.request);
+  await page.context().clearCookies();
+  await page.goto("/");
+  await page.locator(".service-card").filter({ hasText: "Engagement" }).getByRole("link").click();
+  await page.getByRole("link", { name: "Sign in to send an enquiry" }).click();
+  await page.getByLabel(/Mobile number/).fill(guest.phone);
+  await page.getByLabel("Password", { exact: true }).fill(guest.password);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page).toHaveURL("/contact?event=Engagement#enquiry");
+  await expect(page.getByLabel("Hotel service")).toHaveValue("Engagement");
 });
 
 test("enquiry requires valid contact details and a signed-in guest", async ({ request }) => {

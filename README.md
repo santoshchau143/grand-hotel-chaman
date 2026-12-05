@@ -11,13 +11,13 @@ Bookings made before guest accounts were introduced remain available to staff an
 - Next.js Route Handlers use separate JWT sessions for guest and staff operations. Mongoose stores bookings, payment records and enquiries in MongoDB. Each booking stores its receipt reference and a snapshot of the room and rate. The receipt page and HTML download use the saved data and current payment status.
 - Staff can add, edit or delete rooms, manage existing bookings, verify an online order with Razorpay, or record a call response to a service enquiry. Deleting an inventory item requires clearing current and upcoming reservations and preserves previous booking records.
 
-## Sign in by email or mobile number
+## Guest sign-in
 
-Guests register with an email address and a unique 10-digit Indian mobile number. Both guest and staff sign-in accept the email address or mobile number and the account password. **Profile** shows the guest's contact details, recent bookings, and sign-out. Existing guests can add a mobile number under **Profile → Add mobile number**. Existing staff can add theirs under **Admin → Account** after signing in with email.
+Guests register and sign in with an Indian mobile number and a password. Bookings, payments and enquiries stay associated with the account when the phone changes. Under **My profile → Manage mobile number**, guests can verify their current number or change it using their password and a code sent to the new number. A number change signs out existing guest sessions. Staff sign-in still accepts the staff email or mobile number and password.
 
 ## Password recovery
 
-While signed in, guests verify their registered email or mobile number under **My profile → Manage password recovery**. Staff verify theirs under **Admin → Account → Password recovery**. Only a registered contact that has been verified can receive reset codes. Accounts with a previously verified SMS number can continue using it when it matches their registered sign-in number. Existing accounts must verify their email before using email reset.
+Guests receive password reset codes by SMS on their verified mobile number. Staff can verify an email address or mobile number under **Admin → Account → Password recovery** and use either verified contact. An existing guest SMS verification remains valid when it matches the normalized sign-in number.
 
 Open **Forgot Password?** on the guest or staff sign-in page and request a six-digit code. Codes expire after five minutes and allow five verification attempts. Resends are available after 60 seconds and are rate limited. Resetting signs out existing sessions for that account. New registration and reset passwords need at least 12 characters and at most 72 bytes. Existing passwords continue to work at sign-in.
 
@@ -28,7 +28,7 @@ Set these variables in `.env.local` for local testing or in the deployment envir
 
 On Vercel, add the provider variables to **Production** and deploy the updated revision. In Runtime Logs, filter for `[otp]` to see missing or malformed setting names and provider errors. The logs omit contacts, credentials, and OTPs. A public reset request always uses the same acknowledgement for known and unknown contacts. Confirm actual receipt using a guest account and a staff account you control.
 
-After deploying this release, restrict access to older deployments that can still generate backup codes against the same database. Keep the production file out of Git and set an explicit database name in its `MONGODB_URI`. Run the first command to review the target and counts, then apply the cleanup.
+For separate maintenance of retired backup-code fields, use the following commands to audit and, with approval, apply that cleanup. Keep the production file out of Git and set an explicit database name in its `MONGODB_URI`.
 
 ```powershell
 node --env-file=.env.production.local scripts/remove-recovery-codes.mjs
@@ -39,13 +39,36 @@ The cleanup removes only obsolete recovery-code digests from guests and staff. O
 
 To test this flow locally, run `npm run build` followed by `npm test`. The suite uses a disposable database on the local MongoDB replica set and simulates email and SMS delivery. Set `TEST_MONGODB_URI` if the replica set runs at a different local address.
 
+## Guest phone migration
+
+The application uses the existing `guests` collection and stores Indian mobile numbers in `+91XXXXXXXXXX` format. The migration preserves guest IDs, email values, passwords, verification data and timestamps. It applies a full unique phone index and a strict collection validator. A partial unique email index preserves uniqueness for existing string email addresses and lets new accounts omit email.
+
+Supply `GUEST_MIGRATION_URI` through your shell or secret manager. Its database must match `--database`. Keep audit output and database snapshots in restricted storage. The default command reports counts and index metadata without writing guest records.
+
+```powershell
+node scripts/migrate-guest-phones.mjs --database <database>
+```
+
+1. Review the dry run and test the cutover in an isolated copy. If the report lists missing, invalid or duplicate numbers, keep the current guest flow available while the hotel contacts affected guests. Have each guest sign in to the original account or complete the hotel's verified ownership process using a previously verified contact or an in-person identity check tied to the reservation. Verify the guest's chosen mobile number by SMS before approving the update to their existing account. Escalate unresolved duplicates for individual review. A booking reference or claim to a phone number alone is insufficient proof.
+2. Before the approved cutover, pause writes to the guest collection across app versions and jobs. Take a restorable database snapshot or guest collection dump, including indexes and validation settings. Verify that the snapshot restores into an isolated database. Run the dry run again while writes are paused.
+3. For the explicitly approved remote cutover, apply and verify the constraints with the migration account. The account requires guest read and update access, index and collection metadata permissions, and permission to run `collMod`. Keep the maintenance window open until the new release passes guest registration, migrated-user login, SMS recovery, booking history and admin smoke checks.
+
+```powershell
+node scripts/migrate-guest-phones.mjs --database <database> --apply --confirm-db <database> --allow-remote
+```
+
+4. Switch guest traffic to the new release before resuming guest writes. Older versions expect 10-digit stored numbers and require guest email at registration. Retire their guest write access at cutover. Keep the application account's ability to list guest collection and index metadata so registration can confirm the constraints are present.
+
+If an apply stops partway through, keep guest writes paused and rerun the audit to diagnose the remaining work. The migration can resume on the same target. To roll back before writes resume, restore the guest collection data and metadata from the pre-cutover backup under the same guest IDs, verify counts and references, then restore the previous app release. If writes have resumed, reconcile post-cutover accounts, bookings and payments against the backup on an isolated copy before any restore. Restoring the snapshot directly would discard those later writes. [MongoDB collection validation](https://www.mongodb.com/docs/manual/reference/command/collmod/) · [MongoDB unique and partial indexes](https://www.mongodb.com/docs/manual/tutorial/unique-indexes-schema-validation/)
+
 ## Run locally
 
 1. Install Node.js 22 or later. Use a MongoDB Atlas database or a local MongoDB replica set.
 2. Run `npm install`.
 3. Copy `.env.example` to `.env.local` and set `MONGODB_URI` and `JWT_SECRET` (at least 32 random characters). Set `ADMIN_EMAIL`, `ADMIN_PHONE` (an Indian mobile number), and `ADMIN_PASSWORD` (12–72 bytes) when creating the first staff account. Generate a local signing secret with `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`.
-4. Run `npm run seed` to create indexes and the first staff account. For a local demo, use `npm run seed -- --demo-rooms` to add sample AC and Non-AC rooms. Sample inventory accepts Pay at Counter only.
-5. Run `npm run dev` and open `http://localhost:3000`. Staff sign in at `/admin/login`. Add the hotel's actual room numbers, rates, capacities and photos in **Rooms** before accepting real reservations.
+4. Set `GUEST_MIGRATION_URI` to the local database URI. On a fresh local database, run `node scripts/migrate-guest-phones.mjs --database grand_hotel_chaman --apply --confirm-db grand_hotel_chaman --create-local`, using the database name in your URI.
+5. Run `npm run seed` to create the first staff account and initialize its related collections. For a local demo, use `npm run seed -- --demo-rooms` to add sample AC and Non-AC rooms. Sample inventory accepts Pay at Counter only.
+6. Run `npm run dev` and open `http://localhost:3000`. Staff sign in at `/admin/login`. Add the hotel's actual room numbers, rates, capacities and photos in **Rooms** before accepting real reservations.
 
 A replica set is required because reserving a room and updating the payment record use MongoDB transactions. For a fresh local test replica set, run `mongod --replSet hoteldev --port 27028 --bind_ip localhost --dbpath <existing-empty-data-directory>`, then run `mongosh --port 27028 --eval "rs.initiate()"` once. Use `mongodb://localhost:27028/grand_hotel_chaman?replicaSet=hoteldev&directConnection=true` as your local URI.
 
@@ -80,7 +103,7 @@ Vercel detects Next.js from the project root. Use the default build and output s
 
 1. Run `npx vercel link` from the project root and choose the Vercel project. Deploy from the CLI to upload the current workspace. For automatic deployments from GitHub, connect the repository and push the desired revision.
 2. In **Settings → Environment Variables**, set `MONGODB_URI` to a hosted MongoDB replica set connection string that includes the database name. Configure database network access for Vercel and use a user with access to that database. Set a separate `JWT_SECRET` with at least 32 random characters. Add both values to Production and use a separate database and signing secret for Preview if you plan to test there.
-3. Run `npm run seed` locally with the production `MONGODB_URI` and the initial `ADMIN_EMAIL`, `ADMIN_PHONE`, and `ADMIN_PASSWORD` in your terminal environment. Then sign in at `/admin/login` and add the hotel's actual rooms, rates and capacities.
+3. For this release on an existing database, follow the guest phone migration cutover above. For a new installation only, provision the initial staff account using the seed script and enter the hotel's room inventory in **Admin → Rooms**.
 4. Use `npx vercel deploy` for a preview and `npx vercel deploy --prod` for production. Check the public home, staff sign-in, a counter booking and its receipt against the deployed app.
 5. To enable online payments, set the three Razorpay variables in [the environment example](.env.example) and point the webhook at `https://<production-host>/api/payment/webhook`. Configure the recovery variables only for the channels you use.
 
@@ -90,7 +113,7 @@ See the [Vercel CLI deployment guide](https://vercel.com/docs/projects/deploy-fr
 
 1. Import this GitHub repository into Netlify. The root `netlify.toml` sets Node.js 24, `npm run build`, and the `.next` publish directory. Netlify's Next.js adapter handles server-rendered pages and API routes. [Next.js on Netlify](https://docs.netlify.com/build/frameworks/framework-setup-guides/nextjs/overview/)
 2. In Netlify's environment variables, set `MONGODB_URI` to a MongoDB Atlas replica set URI that includes the production database name. Configure Atlas network access for the deployment and use a database user with access to that database. Set an independent production `JWT_SECRET` with at least 32 random characters. Make both variables available to Functions in the Production deploy context. [Netlify environment variables](https://docs.netlify.com/build/environment-variables/overview/) · [MongoDB Atlas connection setup](https://www.mongodb.com/docs/atlas/driver-connection/)
-3. Before opening the site to guests, run `npm run seed` locally with the production URI and the initial `ADMIN_EMAIL`, `ADMIN_PHONE`, and `ADMIN_PASSWORD` in your local environment. Then add the hotel's actual room inventory in the admin portal. [Environment variable names](.env.example)
+3. For this release on an existing database, follow the guest phone migration cutover above. For a new installation only, provision the initial staff account using the seed script and enter the hotel's room inventory in **Admin → Rooms**. [Environment variable names](.env.example)
 4. For online payments, set the Razorpay variables in Netlify and configure the webhook at `https://<your-netlify-domain>/api/payment/webhook`. Add the optional recovery settings and `NEXT_PUBLIC_WHATSAPP_NUMBER` if you need those features. Make the WhatsApp number available to Builds.
 
 Run `npm run lint` and `npm run build` before deploying. Verify availability for overlapping and back-to-back stays, counter confirmations, online payment status if enabled, receipt access, enquiry submission and responses, staff notifications, and access to the staff area.

@@ -24,6 +24,7 @@ const fixtures = {
 };
 const password = () => randomBytes(16).toString("hex");
 const recoveryPath = (account) => account.api + "/password-reset";
+const accountIdentity = (account) => account.api === "/api/admin" ? { email: account.email } : { phone: "+91" + account.phone };
 const authCookie = (response) => response.headers.get("set-cookie").split(";")[0];
 const emailEnv = {
   GMAIL_SMTP_USER: "hotel@example.test",
@@ -114,19 +115,73 @@ test("password recovery through the built app", { timeout: 120_000 }, async (t) 
     ...emailEnv,
     ...smsEnv,
     RECOVERY_TEST_OUTBOX: outbox,
+    RECOVERY_TEST_OUTAGE_PHONE: "+919000000117",
     NEXT_TELEMETRY_DISABLED: "1",
   };
   let processExit;
   let app;
+  let connected;
   const db = database.db(dbName);
   try {
     await database.connect();
+    connected = true;
     const staff = fixtures.staff;
     // This existing staff password predates the new-password policy.
     staff.password = randomBytes(4).toString("hex");
     await db.collection("admins").insertOne({
       email: staff.email, phone: staff.phone, passwordHash: await bcrypt.hash(staff.password, 12),
       failedAttempts: 0, recoveryCodeDigests: ["obsolete-test-field"],
+    });
+    const legacy = fixtures.guest;
+    legacy.password = password();
+    const legacyHash = await bcrypt.hash(legacy.password, 12);
+    const timestamps = { createdAt: new Date(0), updatedAt: new Date(0) };
+    const guests = await db.createCollection("guests", { validator: {
+      $jsonSchema: { required: ["name", "email"], properties: { name: { bsonType: "string" } } },
+    } });
+    await guests.createIndex({ email: 1 }, { unique: true });
+    await guests.createIndex({ phone: 1 }, { unique: true, sparse: true });
+    const legacyRecord = { name: "Legacy guest", email: legacy.email, phone: legacy.phone, passwordHash: legacyHash, ...timestamps };
+    const { insertedId: legacyId } = await guests.insertOne(legacyRecord);
+    const bookingId = new mongoose.Types.ObjectId();
+    const references = [
+      ["bookings", { _id: bookingId, guestAccount: legacyId }],
+      ["payments", { _id: new mongoose.Types.ObjectId(), booking: bookingId }],
+      ["enquiries", { _id: new mongoose.Types.ObjectId(), guestAccount: legacyId }],
+    ];
+    for (const [collection, reference] of references) {
+      await db.collection(collection).insertOne(reference);
+    }
+    const migrationScript = fileURLToPath(new URL("../scripts/migrate-guest-phones.mjs", import.meta.url));
+    const migrate = async (...args) => JSON.parse((await run(process.execPath, [migrationScript, "--database", dbName, ...args], {
+      env: { ...env, GUEST_MIGRATION_URI: uri.href },
+    })).stdout);
+
+    await t.test("phone migration audits without writes, enforces database rules and preserves legacy data", async () => {
+      const bad = await guests.insertOne({ name: "Unresolved fixture", email: "audit-blocker@example.test", phone: "91" + legacy.phone });
+      await assert.rejects(migrate(), (error) => JSON.parse(error.stdout).duplicatePhoneGroups === 1 && error.code === 2);
+      const apply = () => migrate("--apply", "--confirm-db", dbName);
+      await assert.rejects(apply(), (error) => JSON.parse(error.stdout).blockers.length === 1 && error.code === 2);
+      assert.equal((await guests.findOne({ _id: legacyId })).phone, legacy.phone);
+      await guests.deleteOne({ _id: bad.insertedId });
+      const dryRun = await migrate();
+      assert.equal(dryRun.toNormalize, 1);
+      assert.equal((await guests.findOne({ _id: legacyId })).phone, legacy.phone);
+      assert.equal((await guests.indexes()).some((index) => index.name === "guest_phone_unique"), false);
+      assert.deepEqual((await db.listCollections({ name: "guests" }).next()).options.validator,
+        { $jsonSchema: { required: ["name", "email"], properties: { name: { bsonType: "string" } } } });
+      assert.deepEqual((await apply()).verified, { uniquePhoneIndex: true, strictPhoneValidation: true, optionalEmailIndex: true });
+      assert.equal((await apply()).toNormalize, 0);
+      assert.deepEqual(await guests.findOne({ _id: legacyId }), { ...legacyRecord, _id: legacyId, phone: "+91" + legacy.phone });
+      for (const [collection, reference] of references) {
+        assert.deepEqual(await db.collection(collection).findOne({ _id: reference._id }), reference);
+      }
+      for (const phone of [undefined, null, "", " ", 9000000110, legacy.phone, "+919000000110\n", "+449000000110"]) {
+        await assert.rejects(guests.insertOne({ name: "Direct write check", ...(phone !== undefined && { phone }) }), { code: 121 });
+      }
+      await assert.rejects(guests.insertOne({ name: "Duplicate check", phone: "+91" + legacy.phone }), { code: 11000 });
+      await assert.rejects(guests.insertOne({ name: 1, phone: "+919000000110" }), { code: 121 });
+      await assert.rejects(guests.updateOne({ _id: legacyId }, { $unset: { phone: "" } }), { code: 121 });
     });
     const mock = new URL("mock-recovery-delivery.mjs", import.meta.url).href;
     let output = "";
@@ -173,13 +228,13 @@ test("password recovery through the built app", { timeout: 120_000 }, async (t) 
     }
 
     async function login(account, status = 200) {
-      const response = await request(account.api + "/login", post({ identifier: account.email, password: account.password }, undefined, status));
+      const response = await request(account.api + "/login", post({ identifier: account === staff ? account.email : account.phone, password: account.password }, undefined, status));
       return status === 200 ? authCookie(response) : undefined;
     }
     async function register(account) {
       account.password = password();
       return authCookie(await request("/api/guest/register", post({
-        name: "Recovery fixture", email: account.email, phone: account.phone, password: account.password, confirmPassword: account.password,
+        name: "Recovery fixture", phone: account.phone, password: account.password, confirmPassword: account.password,
       })));
     }
     async function enroll(account, channel, cookie) {
@@ -193,7 +248,7 @@ test("password recovery through the built app", { timeout: 120_000 }, async (t) 
       const page = await (await request(settingsPage, { cookie })).text();
       assert.ok(page.replaceAll("<!-- -->", "").includes(destination + " is verified."));
       const accounts = db.collection(account === staff ? "admins" : "guests");
-      const document = await accounts.findOne({ email: account.email });
+      const document = await accounts.findOne(accountIdentity(account));
       assert.equal(document[channel === "email" ? "recoveryEmail" : "recoveryPhone"], destination);
     }
     async function start(account, channel, identifier = channel === "email" ? account.email : account.phone) {
@@ -219,7 +274,7 @@ test("password recovery through the built app", { timeout: 120_000 }, async (t) 
       const startedAt = Date.now();
       await request(route, put(input, grant));
       await request(route, put(input, grant, 401));
-      const stored = await db.collection(account === staff ? "admins" : "guests").findOne({ email: account.email });
+      const stored = await db.collection(account === staff ? "admins" : "guests").findOne(accountIdentity(account));
       assert.ok(stored.passwordChangedAt >= new Date(startedAt));
       if (account === staff) {
         await request("/api/admin/notifications", { cookie: oldSession, status: 401 });
@@ -234,7 +289,7 @@ test("password recovery through the built app", { timeout: 120_000 }, async (t) 
       const ago = new Date(Date.now() - 62_000);
       await db.collection("smslimits").updateMany({}, { $set: { lastRequestAt: ago } });
       await db.collection(account === staff ? "admins" : "guests").updateOne(
-        { email: account.email, "passwordReset.requestId": { $exists: true } }, { $set: { "passwordReset.sentAt": ago } },
+        { ...accountIdentity(account), "passwordReset.requestId": { $exists: true } }, { $set: { "passwordReset.sentAt": ago } },
       );
     }
 
@@ -256,24 +311,26 @@ test("password recovery through the built app", { timeout: 120_000 }, async (t) 
     await t.test("unverified and unknown destinations get the same response with no OTP", async () => {
       const other = fixtures.other;
       const session = await register(other);
-      const email = await start(other, "email", other.email);
       const sms = await start(other, "sms", other.phone);
-      const absent = await start(other, "email", "unknown@example.test");
-      assert.equal(email.message, absent.message);
+      const absent = await start(other, "sms", "9000000115");
       assert.equal(sms.message, absent.message);
+      await request(recoveryPath(other), post({ channel: "email", identifier: other.email }, undefined, 400));
+      await request("/api/guest/recovery-email", post({ password: other.password }, session, 404));
+      await request("/api/guest/login", post({ identifier: legacy.email, password: legacy.password }, undefined, 401));
       await request("/api/admin/recovery-email", post({ password: other.password }, session, 401));
-      await request(recoveryPath(other), patch({ requestId: email.requestId, code: "000000" }, undefined, 400));
+      await request(recoveryPath(other), patch({ requestId: sms.requestId, code: "000000" }, undefined, 400));
       assert.deepEqual(await readSent(), []);
     });
 
-    await t.test("email and SMS reset both roles and revoke old sessions", async () => {
+    await t.test("migrated guest and staff can reset by SMS, and staff email reset still works", async () => {
+      await request("/api/admin/login", post({ identifier: staff.phone, password: staff.password }));
       for (const account of [fixtures.guest, staff]) {
-        let session = account === staff ? await login(staff) : await register(account);
-        for (const channel of ["email", "sms"]) {
+        let session = await login(account);
+        for (const channel of account === staff ? ["email", "sms"] : ["sms"]) {
           await enroll(account, channel, session);
           const { requestId } = await start(account, channel);
           const code = await waitForSent(channel, channel === "email" ? account.email : "+91" + account.phone, 2);
-          const document = await db.collection(account === staff ? "admins" : "guests").findOne({ email: account.email });
+          const document = await db.collection(account === staff ? "admins" : "guests").findOne(accountIdentity(account));
           assert.match(document.passwordReset.digest, /^[a-f0-9]{64}$/);
           assert.equal(document.passwordReset.code, undefined);
           assert.equal(document.passwordReset.expiresAt - document.passwordReset.sentAt >= 299_000, true);
@@ -287,26 +344,27 @@ test("password recovery through the built app", { timeout: 120_000 }, async (t) 
     await t.test("resend, expiry, verification attempts and delivery rate limits", async () => {
       const account = fixtures.other;
       const session = await login(account);
-      await enroll(account, "email", session);
+      await enroll(account, "sms", session);
       await clearCooldown(account);
+      const destination = "+91" + account.phone;
 
-      const original = await start(account, "email");
-      const firstCode = await waitForSent("email", account.email, 2);
-      const early = await start(account, "email");
+      const original = await start(account, "sms");
+      const firstCode = await waitForSent("sms", destination, 2);
+      const early = await start(account, "sms");
       await request(recoveryPath(account), patch({ requestId: early.requestId, code: firstCode }, undefined, 400));
-      assert.equal((await readSent()).filter((msg) => msg.destination === account.email).length, 2);
+      assert.equal((await readSent()).filter((msg) => msg.destination === destination).length, 2);
 
       await clearCooldown(account);
-      const resent = await start(account, "email");
-      const secondCode = await waitForSent("email", account.email, 3);
+      const resent = await start(account, "sms");
+      const secondCode = await waitForSent("sms", destination, 3);
       assert.notEqual(firstCode, secondCode);
       await request(recoveryPath(account), patch({ requestId: original.requestId, code: firstCode }, undefined, 400));
-      await db.collection("guests").updateOne({ email: account.email }, { $set: { "passwordReset.expiresAt": new Date(0) } });
+      await guests.updateOne(accountIdentity(account), { $set: { "passwordReset.expiresAt": new Date(0) } });
       await request(recoveryPath(account), patch({ requestId: resent.requestId, code: secondCode }, undefined, 400));
 
       await clearCooldown(account);
-      const limited = await start(account, "email");
-      const correct = await waitForSent("email", account.email, 4);
+      const limited = await start(account, "sms");
+      const correct = await waitForSent("sms", destination, 4);
       const wrong = correct === "000000" ? "999999" : "000000";
       for (let attempt = 0; attempt < 5; attempt++) {
         await request(recoveryPath(account), patch({ requestId: limited.requestId, code: wrong }, undefined, 400));
@@ -314,12 +372,12 @@ test("password recovery through the built app", { timeout: 120_000 }, async (t) 
       await request(recoveryPath(account), patch({ requestId: limited.requestId, code: correct }, undefined, 400));
 
       await clearCooldown(account);
-      await start(account, "email");
-      const latestCode = await waitForSent("email", account.email, 5);
+      await start(account, "sms");
+      const latestCode = await waitForSent("sms", destination, 5);
       await clearCooldown(account);
-      const throttled = await start(account, "email");
+      const throttled = await start(account, "sms");
       await request(recoveryPath(account), patch({ requestId: throttled.requestId, code: latestCode }, undefined, 400));
-      assert.equal((await readSent()).filter((msg) => msg.destination === account.email).length, 5);
+      assert.equal((await readSent()).filter((msg) => msg.destination === destination).length, 5);
     });
 
     await t.test("obsolete field migration is scoped, repeatable and preserves account access", async () => {
@@ -335,13 +393,48 @@ test("password recovery through the built app", { timeout: 120_000 }, async (t) 
       await login(fixtures.guest);
       await login(staff);
     });
+
+    await t.test("changing a guest phone requires OTP, retains history and revokes the old session", async () => {
+      const path = "/api/guest/sign-in-phone";
+      const session = await login(legacy);
+      const nextPhone = "9000000116";
+      await request(path, post({ phone: fixtures.other.phone, password: legacy.password }, session, 409));
+      const { requestId } = await (await request(path, post({ phone: "91 " + nextPhone, password: legacy.password }, session))).json();
+      assert.equal((await guests.findOne({ _id: legacyId })).phone, "+91" + legacy.phone);
+      await request(path, post({ phone: nextPhone, password: legacy.password }, session, 429));
+      const code = await waitForSent("sms", "+91" + nextPhone, 1);
+      await request(recoveryPath(legacy), patch({ requestId, code }, undefined, 400));
+      await request(path, patch({ requestId, code: code === "000000" ? "999999" : "000000" }, session, 400));
+      await request(path, patch({ requestId, code }, session));
+      await request(path, patch({ requestId, code }, session, 401));
+      await login(legacy, 401);
+      await login({ ...legacy, phone: nextPhone });
+      const changed = await guests.findOne({ _id: legacyId });
+      assert.equal(changed.phone, "+91" + nextPhone);
+      assert.equal(changed.recoveryPhone, changed.phone);
+      for (const [collection, reference] of references) {
+        assert.deepEqual(await db.collection(collection).findOne({ _id: reference._id }), reference);
+      }
+    });
+
+    await t.test("provider outage has a generic availability response for any guest number", async () => {
+      const phone = env.RECOVERY_TEST_OUTAGE_PHONE;
+      await guests.insertOne({ name: "Outage fixture", phone, recoveryPhone: phone });
+      const path = recoveryPath(legacy);
+      await request(path, post({ phone }));
+      for (let i = 0; i < 80 && !await db.collection("smslimits").findOne({ _id: "guest-sms-provider-outage" }); i++) await delay(50);
+      const known = await (await request(path, post({ phone }, undefined, 503))).json();
+      const unknown = await (await request(path, post({ phone: "9000000118" }, undefined, 503))).json();
+      assert.deepEqual(known, unknown);
+      assert.match(known.error, /SMS password recovery is currently unavailable/);
+    });
   } finally {
     if (app) {
       app.kill();
       await processExit.catch(() => {});
     }
     try {
-      if (database.topology && db.databaseName === dbName) await db.dropDatabase();
+      if (connected && db.databaseName === dbName) await db.dropDatabase();
     } finally {
       await database.close();
       await rm(folder, { recursive: true, force: true });

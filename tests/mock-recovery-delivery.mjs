@@ -32,6 +32,7 @@ globalThis.fetch = async (input, options) => {
 
   const payload = new URLSearchParams(options.body);
   assert.equal(payload.get("MessagingServiceSid"), process.env.TWILIO_MESSAGING_SERVICE_SID);
+  if (payload.get("To") === process.env.RECOVERY_TEST_OUTAGE_PHONE) return Response.json({ code: 20500 }, { status: 503 });
   await capture("sms", payload.get("To"), payload.get("Body"));
   return Response.json({ sid: "SM" + "1".repeat(32), status: "queued" }, { status: 201 });
 };

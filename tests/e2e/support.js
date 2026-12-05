@@ -18,7 +18,7 @@ export function localDatabaseUrl() {
 export function testGuest() {
   const id = randomBytes(6).toString("hex");
   const password = randomBytes(16).toString("hex");
-  return { name: "Test Guest " + id, email: id + "@example.test",
+  return { name: "Test Guest " + id,
     phone: "9" + String(randomInt(1_000_000_000)).padStart(9, "0"), password, confirmPassword: password,
   };
 }

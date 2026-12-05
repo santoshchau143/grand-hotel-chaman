@@ -9,6 +9,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import mongoose from "mongoose";
 import bcrypt from "bcryptjs";
 import { localDatabaseUrl, recoveryStaffEmail, staffEmail } from "./support.js";
+import { migrateGuestPhones } from "../../scripts/migrate-guest-phones.mjs";
 
 const require = createRequire(import.meta.url);
 const origin = "http://127.0.0.1:3199";
@@ -31,7 +32,7 @@ export default async function setup() {
     RAZORPAY_KEY_ID: "rzp_test_localfixture", RAZORPAY_KEY_SECRET: secret(), RAZORPAY_WEBHOOK_SECRET: secret(),
     E2E_STAFF_PASSWORD: secret(), NEXT_TELEMETRY_DISABLED: "1",
   };
-  let app, stopped;
+  let app, stopped, connected;
   const db = mongo.db(dbName);
   async function cleanup() {
     if (app) {
@@ -39,7 +40,7 @@ export default async function setup() {
       await stopped;
     }
     try {
-      if (mongo.topology && db.databaseName === dbName) await db.dropDatabase();
+      if (connected && db.databaseName === dbName) await db.dropDatabase();
     } finally {
       await mongo.close();
       await rm(temporary, { recursive: true, force: true });
@@ -47,13 +48,17 @@ export default async function setup() {
   }
   try {
     await mongo.connect();
+    connected = true;
+    await db.createCollection("guests");
+    const migration = await migrateGuestPhones(db, { apply: true });
+    if (!migration.verified) throw new Error("Guest constraints could not be applied in the test database.");
     const passwordHash = await bcrypt.hash(testEnv.E2E_STAFF_PASSWORD, 12);
     await db.collection("admins").insertMany([
       { email: staffEmail, phone: "9000000101", passwordHash, sessionVersion: 0 },
       { email: recoveryStaffEmail, phone: "9000000104", passwordHash, sessionVersion: 0 },
     ]);
     await db.collection("rooms").insertMany([
-      { number: "E2E-AC", type: "AC Room", capacity: 2, price: 150000, image: "/images/room-ac.jpg", active: true, demo: false },
+      { number: "E2E-AC", type: "AC Room", capacity: 2, price: 150000, image: "/images/room-ac.jpg", active: true, demo: false, amenities: ["Test room amenity"] },
       { number: "E2E-STANDARD", type: "Non-AC Room", capacity: 2, price: 90000, image: "/images/room-standard.jpg", active: true, demo: false },
     ]);
     app = spawn(process.execPath, [

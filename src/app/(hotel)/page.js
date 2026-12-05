@@ -40,12 +40,16 @@ export default async function Home() {
         <div className="shell">
           <header className="section-heading">
             <div><p className="eyebrow">Stay with us</p><h2>Our rooms</h2><p>Choose an AC or Non-AC room for your stay in Basti.</p></div>
-            <Link href="/rooms" className="button button-outline">View rooms</Link>
           </header>
           <RoomList />
+          <div className="catalogue-actions"><Link href="/rooms" className="button button-dark">View All Rooms</Link></div>
         </div>
       </section>
-      <Services />
+      <section className="section event-section"><div className="shell">
+        <header className="section-heading"><h2>Dining &amp; Events</h2></header>
+        <Services />
+        <div className="catalogue-actions"><Link href="/services" className="button button-gold">View All Services</Link></div>
+      </div></section>
       <section className="section location-section"><div className="shell section-heading">
         <div><p className="eyebrow">Visit us</p><h2>Find us in Basti</h2><p>{hotel.address}</p></div>
         <div className="actions"><a className="button button-outline" href={hotel.map}><MapPin size={18} /> Get directions</a><a className="button button-dark" href={"tel:+91" + hotel.phones[0]}><Phone size={17} /> Call reception</a></div>

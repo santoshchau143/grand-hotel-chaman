@@ -1,15 +1,16 @@
 import { randomBytes } from "node:crypto";
 import { test, expect } from "@playwright/test";
-import { deliveredCode, recoveryStaffEmail, register, staffSignIn, withDatabase } from "./e2e/support.js";
+import { deliveredCode, recoveryStaffEmail, register, staffSignIn, testGuest, withDatabase } from "./e2e/support.js";
 
 for (const staff of [false, true]) {
-  test((staff ? "staff" : "guest") + " verifies email and mobile and resets password through the UI", async ({ page }) => {
+  test((staff ? "staff" : "guest") + " verifies recovery contacts and resets password through the UI", async ({ page }) => {
     const role = staff ? "admin" : "guest";
     if (staff) await staffSignIn(page.request, recoveryStaffEmail);
     const account = staff ? { email: recoveryStaffEmail, phone: "9000000104", password: process.env.E2E_STAFF_PASSWORD } : await register(page.request);
     await page.goto(staff ? "/admin/account" : "/recovery-phone");
-    for (const [channel, title, destination] of [["email", "Email", account.email], ["sms", "Mobile number", "+91" + account.phone]]) {
-      const panel = page.locator(".recovery-contact").filter({ has: page.getByRole("heading", { name: title, exact: true }) });
+    const mobile = ["sms", staff ? "Mobile number" : "Verify your mobile number", "+91" + account.phone];
+    for (const [channel, title, destination] of staff ? [["email", "Email", account.email], mobile] : [mobile]) {
+      const panel = page.locator(staff ? ".recovery-contact" : "section.panel").filter({ has: page.getByRole("heading", { name: title, exact: true }) });
       const currentPassword = panel.getByLabel("Current password", { exact: true });
       await currentPassword.fill(account.password);
       await expect(currentPassword).toHaveAttribute("type", "password");
@@ -26,12 +27,11 @@ for (const staff of [false, true]) {
     const reset = staff ? "/admin/forgot-password" : "/forgot-password";
     await page.clock.install();
     await page.goto(reset);
-    const byPhone = staff;
-    const channel = byPhone ? "sms" : "email";
-    const destination = byPhone ? "+91" + account.phone : account.email;
-    const label = byPhone ? "Mobile number" : "Email address";
-    await page.getByRole("radio", { name: label }).check();
-    await page.locator('input[name="identifier"]').fill(byPhone ? account.phone : account.email);
+    const channel = "sms";
+    const destination = "+91" + account.phone;
+    if (staff) await page.getByRole("radio", { name: "Mobile number" }).check();
+    else await expect(page.getByRole("radio")).toHaveCount(0);
+    await page.locator('input[name="identifier"]').fill(account.phone);
     await page.getByRole("button", { name: "Send OTP" }).click();
     const resend = page.getByRole("button", { name: /Resend OTP/ });
     await expect(resend).toBeDisabled();
@@ -43,7 +43,8 @@ for (const staff of [false, true]) {
     await withDatabase(async (db) => {
       const now = new Date(Date.now() - 61_000);
       await db.collection("smslimits").updateMany({}, { $set: { lastRequestAt: now } });
-      await db.collection(staff ? "admins" : "guests").updateOne({ email: account.email }, { $set: { "passwordReset.sentAt": now } });
+      const identity = staff ? { email: account.email } : { phone: destination };
+      await db.collection(staff ? "admins" : "guests").updateOne(identity, { $set: { "passwordReset.sentAt": now } });
     });
     await page.clock.fastForward(301_000);
     await expect(page.getByRole("status").filter({ hasText: "Your code expired" })).toBeVisible();
@@ -77,8 +78,26 @@ for (const staff of [false, true]) {
     await page.getByRole("button", { name: "Reset password" }).click();
     await expect(page.getByRole("status")).toContainText("Your password was reset");
     await expect(page).toHaveURL((url) => url.pathname === (staff ? "/admin/login" : "/login"), { timeout: 10_000 });
-    const login = (password) => page.request.post("/api/" + role + "/login", { data: { identifier: account.email, password } });
+    const login = (password) => page.request.post("/api/" + role + "/login", { data: { identifier: staff ? account.email : account.phone, password } });
     expect((await login(account.password)).status()).toBe(401);
     expect((await login(nextPassword)).status()).toBe(200);
   });
 }
+
+test("guest changes their mobile number through SMS verification", async ({ page }) => {
+  const guest = await register(page.request);
+  const nextPhone = "+91" + testGuest().phone;
+  await page.goto("/recovery-phone");
+  const panel = page.locator(".panel").filter({ has: page.getByRole("heading", { name: "Change your sign-in number" }) });
+  await panel.getByLabel(/New mobile number/).fill(nextPhone);
+  await panel.getByLabel("Current password", { exact: true }).fill(guest.password);
+  await panel.getByRole("button", { name: "Send OTP" }).click();
+  await panel.getByLabel("Six-digit OTP").fill(await deliveredCode("sms", nextPhone, 1));
+  await panel.getByRole("button", { name: "Verify and change number" }).click();
+  await expect(page).toHaveURL((url) => url.pathname === "/login");
+  await page.getByLabel(/Mobile number/).fill(nextPhone);
+  await page.getByLabel("Password", { exact: true }).fill(guest.password);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page).toHaveURL("/recovery-phone");
+  await expect(page.getByText(nextPhone + " is verified.")).toBeVisible();
+});

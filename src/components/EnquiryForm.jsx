@@ -6,7 +6,7 @@ import { CalendarHeart } from "lucide-react";
 import { hotelToday, services } from "@/lib/hotel";
 import { requestJSON, useHydrated } from "@/lib/client";
 
-export default function EnquiryForm({ initialEvent, name }) {
+export default function EnquiryForm({ initialEvent, name, phone }) {
   const ready = useHydrated();
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState({});
@@ -31,7 +31,7 @@ export default function EnquiryForm({ initialEvent, name }) {
     <div className="form-heading"><CalendarHeart size={23} /><h2>Service enquiry</h2></div>
     <div className="field-grid">
       <label>Full name<input name="name" autoComplete="name" defaultValue={name} required maxLength="100" /></label>
-      <label>Phone number<input name="phone" type="tel" autoComplete="tel" required maxLength="22" /></label>
+      <label>Phone number<input name="phone" type="tel" autoComplete="tel" defaultValue={phone ?? ""} required maxLength="22" /></label>
       <label>Hotel service<select name="eventType" defaultValue={services.some((service) => service.name === initialEvent) ? initialEvent : ""} required>
         <option value="" disabled>Choose a service</option>{services.map((service) => <option key={service.name}>{service.name}</option>)}
       </select></label>

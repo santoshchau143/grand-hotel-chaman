@@ -116,7 +116,7 @@ export default function BookingForm({ initialType, guest }) {
             <div className="form-heading"><Users size={23} /><h2>Guest details</h2></div>
             <div className="field-grid">
               <label>Full name<input name="name" autoComplete="name" required minLength="2" maxLength="100" defaultValue={guest.name} /></label>
-              <label>Phone number<input name="phone" type="tel" autoComplete="tel" required maxLength="22" placeholder="10-digit phone number" /></label>
+              <label>Phone number<input name="phone" type="tel" autoComplete="tel" required maxLength="22" placeholder="10-digit phone number" defaultValue={guest.phone ?? ""} /></label>
               <label className="wide">Special request <small>(optional)</small><textarea name="notes" rows="3" maxLength="1000" /></label>
             </div>
             <button className="button button-dark form-button" disabled={!canReview}>Review booking</button>

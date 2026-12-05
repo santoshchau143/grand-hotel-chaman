@@ -11,7 +11,7 @@ import { hotelToday } from "./hotel.js";
 
 const pageSize = 30;
 
-export async function staffData() {
+async function staffData() {
   if (!await adminSession()) redirect("/admin/login");
   await connectDB();
 }

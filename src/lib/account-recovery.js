@@ -9,6 +9,7 @@ import { cookieOptions } from "./auth.js";
 import { api, field, json, phone, RequestError } from "./http.js";
 import { connectDB } from "./mongodb.js";
 import { deliverCode, recoveryChannels } from "./otp-delivery.js";
+import { normalizeGuestPhone } from "./guest-phone.js";
 
 const reset = "passwordReset";
 const flowVersion = 2;
@@ -19,8 +20,9 @@ const cooldown = resendAfter * 1000;
 const sendWindow = 60 * 60_000;
 const otpLifetime = 5 * 60_000;
 const resetGrantSeconds = 5 * 60;
+const guestSmsOutageKey = "guest-sms-provider-outage";
 
-export const guestRecovery = { Model: Guest, scope: "guest" };
+export const guestRecovery = { Model: Guest, scope: "guest", smsOnly: true };
 export const staffRecovery = { Model: Admin, scope: "staff" };
 
 function digest(parts) {
@@ -46,16 +48,16 @@ function versionFilter(version) {
   return version ? { sessionVersion: version } : { sessionVersion: { $in: [0, null] } };
 }
 
-function registeredContact(channel, destination) {
-  return channel === "email" ? { email: destination } : { phone: destination.slice(3) };
+function registeredContact(recovery, channel, destination) {
+  return channel === "email" ? { email: destination } : { phone: recovery.smsOnly ? destination : destination.slice(3) };
 }
 
 function recoveryField(channel) {
   return channel === "email" ? "recoveryEmail" : "recoveryPhone";
 }
 
-function verifiedContact(channel, destination) {
-  return { ...registeredContact(channel, destination), [recoveryField(channel)]: destination };
+function verifiedContact(recovery, channel, destination) {
+  return { ...registeredContact(recovery, channel, destination), [recoveryField(channel)]: destination };
 }
 
 function verificationField(channel) {
@@ -69,6 +71,12 @@ function isDeliveryChannel(channel) {
 function ensureDeliveryChannel(channel) {
   if (!isDeliveryChannel(channel)) throw new RequestError("Choose email or SMS to receive a code.");
   if (!recoveryChannels()[channel]) throw new RequestError("This delivery method is currently unavailable.", 503);
+}
+
+async function reportGuestSmsOutage() {
+  await OtpLimit.updateOne({ _id: guestSmsOutageKey }, {
+    $max: { expiresAt: new Date(Date.now() + cooldown) },
+  }, { upsert: true });
 }
 
 async function takeOtpQuota(key, wait = 0) {
@@ -160,24 +168,33 @@ async function claimCode(recovery, input, purpose, owner = {}) {
 }
 
 async function requestPasswordReset(recovery, input) {
-  const identifier = field(input.identifier, "email or mobile number", 254);
-  const channel = input.channel ?? (identifier.includes("@") ? "email" : "sms");
+  const identifier = recovery.smsOnly ? input.phone ?? input.identifier : field(input.identifier, "email or mobile number", 254);
+  const channel = recovery.smsOnly ? "sms" : input.channel ?? (identifier.includes("@") ? "email" : "sms");
+  if (recovery.smsOnly && input.channel != null && input.channel !== "sms") throw new RequestError("Choose SMS to receive a code.");
   ensureDeliveryChannel(channel);
-  const destination = channel === "email" ? emailField(identifier) : "+91" + phone(identifier);
+  const destination = recovery.smsOnly ? normalizeGuestPhone(identifier)
+    : channel === "email" ? emailField(identifier) : "+91" + phone(identifier);
+  if (!destination) throw new RequestError("Enter a valid Indian mobile number.");
   const requestId = randomBytes(24).toString("hex");
   const requestedAt = Date.now();
   await connectDB();
+  if (recovery.smsOnly && await OtpLimit.exists({ _id: guestSmsOutageKey, expiresAt: { $gt: new Date() } })) {
+    throw new RequestError("SMS password recovery is currently unavailable. Try again later or contact the hotel.", 503);
+  }
 
   // Keep account-specific reads, writes, and delivery outside the public response.
   if (await takeOtpQuota(["reset-request", recovery.scope, channel, destination], cooldown)) {
     after(async () => {
       try {
-        const identity = verifiedContact(channel, destination);
+        const identity = verifiedContact(recovery, channel, destination);
         const account = await recovery.Model.findOne(identity).select("+passwordReset").lean();
         if (!account || !await takeOtpQuota(["delivery", channel, destination])) return;
         const code = await reserveCode(recovery, account, reset, requestId, channel, destination, identity, requestedAt);
         if (code) await deliverCode(channel, destination, code, "password reset", recovery.scope);
       } catch (error) {
+        if (recovery.smsOnly && error.providerUnavailable) {
+          await reportGuestSmsOutage().catch(() => console.error("Could not record guest SMS service availability."));
+        }
         console.error("Password reset delivery failed:", recovery.scope, error.name);
       }
     });
@@ -186,14 +203,15 @@ async function requestPasswordReset(recovery, input) {
   }
 
   return { requestId, resendAfter, expiresIn: otpLifetime / 1000,
-    message: "If the contact is verified for this account, we’ll send a six-digit code." };
+    message: recovery.smsOnly ? "If this mobile number is verified for a guest account, we’ll send a six-digit SMS code."
+      : "If the contact is verified for this account, we’ll send a six-digit code." };
 }
 
 async function verifyPasswordResetCode(recovery, input) {
-  const { filter, challenge } = await claimCode(recovery, input, reset);
+  const { filter, challenge } = await claimCode(recovery, input, reset, recovery.smsOnly ? { "passwordReset.channel": "sms" } : {});
   const grant = randomBytes(32).toString("hex");
   const result = await recovery.Model.updateOne(
-    { ...filter, ...verifiedContact(challenge.channel, challenge.destination) },
+    { ...filter, ...verifiedContact(recovery, challenge.channel, challenge.destination) },
     {
       $set: {
         "passwordReset.grantDigest": grantDigest(recovery.scope, filter._id, input.requestId, grant),
@@ -216,12 +234,13 @@ async function resetPassword(recovery, input, grant) {
     "passwordReset.flowVersion": flowVersion,
     "passwordReset.requestId": requestId,
     "passwordReset.grantExpiresAt": { $gt: new Date() },
+    ...(recovery.smsOnly && { "passwordReset.channel": "sms" }),
   };
   const account = await recovery.Model.findOne(filter).select("+passwordReset").lean();
   const challenge = account?.passwordReset;
   const expected = account && grantDigest(recovery.scope, account._id, requestId, grant);
   if (!challenge || !matchesDigest(expected, challenge.grantDigest)) throw invalid;
-  const identity = verifiedContact(challenge.channel, challenge.destination);
+  const identity = verifiedContact(recovery, challenge.channel, challenge.destination);
   if (Object.entries(identity).some(([field, value]) => account[field] !== value)) throw invalid;
 
   const passwordHash = await bcrypt.hash(newAccountPassword(input), 12);
@@ -233,21 +252,24 @@ async function resetPassword(recovery, input, grant) {
     $set: { passwordHash, failedAttempts: 0 },
     $currentDate: { passwordChangedAt: true },
     $inc: { sessionVersion: 1 },
-    $unset: { passwordReset: "", phoneVerification: "", emailVerification: "", attemptWindow: "" },
+    $unset: { passwordReset: "", phoneVerification: "", emailVerification: "", attemptWindow: "", ...(recovery.smsOnly && { phoneChange: "" }) },
   });
   if (!result.modifiedCount) throw invalid;
 }
 
 export async function requestRecoveryContact(recovery, session, input, channel) {
+  if (recovery.smsOnly && channel !== "sms") throw new RequestError("Choose SMS to receive a code.");
   ensureDeliveryChannel(channel);
   const account = await authenticateAccount(recovery.Model, { _id: session.id }, loginPassword(input.password));
   if ((account.sessionVersion ?? 0) !== session.version) throw new RequestError("Sign in again to continue.", 401);
-  const destination = channel === "email" ? emailField(account.email) : "+91" + phone(account.phone);
+  const destination = recovery.smsOnly ? normalizeGuestPhone(account.phone)
+    : channel === "email" ? emailField(account.email) : "+91" + phone(account.phone);
+  if (!destination) throw new RequestError("Add a valid mobile number first.");
   const verifiedField = recoveryField(channel);
   if (account[verifiedField] === destination) throw new RequestError("This contact is already verified.", 409);
   const purpose = verificationField(channel);
   const current = await recovery.Model.findOne({
-    _id: session.id, ...versionFilter(session.version), ...registeredContact(channel, destination),
+    _id: session.id, ...versionFilter(session.version), ...registeredContact(recovery, channel, destination),
   }).select("+" + purpose).lean();
   if (!current) throw new RequestError("Sign in again to continue.", 401);
 
@@ -255,18 +277,22 @@ export async function requestRecoveryContact(recovery, session, input, channel) 
   if (!await takeOtpQuota(["enrollment", channel, destination], cooldown)) throw limited;
   const requestId = randomBytes(24).toString("hex");
   const code = await reserveCode(recovery, current, purpose, requestId, channel, destination, {
-    ...registeredContact(channel, destination), [verifiedField]: { $ne: destination },
+    ...registeredContact(recovery, channel, destination), [verifiedField]: { $ne: destination },
   });
   if (!code || !await takeOtpQuota(["delivery", channel, destination])) throw limited;
   try {
     await deliverCode(channel, destination, code, "contact verification", recovery.scope);
-  } catch {
+  } catch (error) {
+    if (recovery.smsOnly && error.providerUnavailable) {
+      await reportGuestSmsOutage().catch(() => console.error("Could not record guest SMS service availability."));
+    }
     throw new RequestError("The code could not be sent. Try again later.", 503);
   }
   return { requestId, resendAfter };
 }
 
 export async function verifyRecoveryContact(recovery, session, input, channel) {
+  if (recovery.smsOnly && channel !== "sms") throw new RequestError("Choose SMS to receive a code.");
   const purpose = verificationField(channel);
   const { challenge, filter } = await claimCode(recovery, input, purpose, {
     _id: session.id, ...versionFilter(session.version), [purpose + ".channel"]: channel,
@@ -274,12 +300,58 @@ export async function verifyRecoveryContact(recovery, session, input, channel) {
   const destination = challenge.destination;
   const verifiedField = recoveryField(channel);
   const result = await recovery.Model.updateOne({
-    ...filter, ...registeredContact(channel, destination), [verifiedField]: { $ne: destination },
+    ...filter, ...registeredContact(recovery, channel, destination), [verifiedField]: { $ne: destination },
   }, {
     $set: { [verifiedField]: destination },
     $unset: { [purpose]: "", ...(channel === "sms" && { recoveryPhoneClaim: "" }) },
   });
   if (!result.modifiedCount) throw new RequestError("The code is invalid or expired.");
+  return { success: true };
+}
+
+export async function requestGuestPhoneChange(session, input) {
+  ensureDeliveryChannel("sms");
+  const destination = normalizeGuestPhone(input.phone);
+  if (!destination) throw new RequestError("Enter a valid Indian mobile number.");
+  const account = await authenticateAccount(Guest, { _id: session.id }, loginPassword(input.password));
+  if ((account.sessionVersion ?? 0) !== session.version) throw new RequestError("Sign in again to continue.", 401);
+  if (destination === account.phone) throw new RequestError("This is already your sign-in number.");
+  if (await Guest.exists({ phone: destination })) throw new RequestError("This mobile number is already linked to another account.", 409);
+
+  const current = await Guest.findOne({ _id: session.id, ...versionFilter(session.version) }).select("+phoneChange").lean();
+  if (!current) throw new RequestError("Sign in again to continue.", 401);
+  const limited = new RequestError("Wait before requesting another code.", 429);
+  const requestId = randomBytes(24).toString("hex");
+  const code = await reserveCode(guestRecovery, current, "phoneChange", requestId, "sms", destination, {});
+  if (!code || !await takeOtpQuota(["delivery", "sms", destination])) throw limited;
+  try {
+    await deliverCode("sms", destination, code, "contact verification", guestRecovery.scope);
+  } catch (error) {
+    if (error.providerUnavailable) {
+      await reportGuestSmsOutage().catch(() => console.error("Could not record guest SMS service availability."));
+    }
+    throw new RequestError("SMS verification is currently unavailable. Try again later.", 503);
+  }
+  return { requestId, resendAfter };
+}
+
+export async function verifyGuestPhoneChange(session, input) {
+  const { challenge, filter } = await claimCode(guestRecovery, input, "phoneChange", {
+    _id: session.id, ...versionFilter(session.version), "phoneChange.channel": "sms",
+  });
+  const destination = normalizeGuestPhone(challenge.destination);
+  if (!destination || destination !== challenge.destination) throw new RequestError("The code is invalid or expired.");
+  try {
+    const result = await Guest.updateOne(filter, {
+      $set: { phone: destination, recoveryPhone: destination },
+      $inc: { sessionVersion: 1 },
+      $unset: { phoneChange: "", phoneVerification: "", recoveryPhoneClaim: "", passwordReset: "" },
+    }, { runValidators: true });
+    if (!result.modifiedCount) throw new RequestError("The code is invalid or expired.");
+  } catch (error) {
+    if (error.code === 11000) throw new RequestError("This mobile number is already linked to another account.", 409);
+    throw error;
+  }
   return { success: true };
 }
 

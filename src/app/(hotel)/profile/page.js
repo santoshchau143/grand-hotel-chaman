@@ -4,6 +4,7 @@ import GuestBookingList from "@/components/GuestBookingList";
 import PageIntro from "@/components/PageIntro";
 import { guestBookings } from "@/lib/bookings";
 import { guestPage } from "@/lib/guests";
+import { normalizeGuestPhone } from "@/lib/guest-phone";
 import Guest from "@/models/Guest";
 
 export const metadata = { title: "My Profile", robots: { index: false } };
@@ -11,10 +12,11 @@ export const metadata = { title: "My Profile", robots: { index: false } };
 export default async function ProfilePage() {
   const { id } = await guestPage("/profile");
   const [account, bookings] = await Promise.all([
-    Guest.findById(id).select("name phone email recoveryEmail recoveryPhone").lean(),
+    Guest.findById(id).select("name phone recoveryPhone").lean(),
     guestBookings(id, 3),
   ]);
   if (!account) notFound();
+  const phone = normalizeGuestPhone(account.phone);
 
   return <>
     <PageIntro label="Guest account" title="My profile" />
@@ -23,13 +25,11 @@ export default async function ProfilePage() {
         <h2 id="profile-details">Account details</h2>
         <dl className="profile-details">
           <div><dt>Full name</dt><dd>{account.name}</dd></div>
-          <div><dt>Mobile number</dt><dd>{account.phone ? "+91 " + account.phone : "No mobile number added"}</dd></div>
-          <div><dt>Email address</dt><dd>{account.email}</dd></div>
-          {account.recoveryEmail === account.email && <div><dt>Email recovery</dt><dd>Verified</dd></div>}
-          {account.phone && account.recoveryPhone === "+91" + account.phone && <div><dt>SMS recovery</dt><dd>Verified phone ending in {account.phone.slice(-4)}</dd></div>}
+          <div><dt>Mobile number</dt><dd>{phone || "No mobile number added"}</dd></div>
+          <div><dt>SMS recovery</dt><dd>{phone && account.recoveryPhone === phone ? "Verified" : "Verification required"}</dd></div>
         </dl>
         <div className="actions guest-tools">
-          <Link href="/recovery-phone" className="button button-outline">Manage password recovery</Link>
+          <Link href="/recovery-phone" className="button button-outline">Manage mobile number</Link>
           <form action="/api/guest/logout" method="post"><button className="button button-dark">Sign out</button></form>
         </div>
       </section>

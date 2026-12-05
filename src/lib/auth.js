@@ -59,7 +59,7 @@ export async function adminSessionIsCurrent({ id, version }) {
   return Boolean(account && (account.sessionVersion ?? 0) === version);
 }
 
-export const currentAdmin = cache(async () => {
+const currentAdmin = cache(async () => {
   const token = await readSession(adminCookie, adminIssuer);
   if (!token) return null;
   const session = { id: token.sub, version: token.version ?? 0 };

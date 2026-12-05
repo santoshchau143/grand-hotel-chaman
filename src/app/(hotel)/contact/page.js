@@ -26,7 +26,7 @@ export default async function ContactPage({ searchParams }) {
           <a className="button button-dark" href={"https://wa.me/" + whatsapp}><MessageCircle size={18} /> WhatsApp</a>
         </div>
       </div>
-      {guest ? <EnquiryForm initialEvent={event} name={guest.name} /> : <div id="enquiry" className="panel form-stack">
+      {guest ? <EnquiryForm initialEvent={event} name={guest.name} phone={guest.phone} /> : <div id="enquiry" className="panel form-stack">
         <h2>Service enquiry</h2>
         <Link className="button button-dark form-button" href={accountLink("/login", enquiryPath)}>Sign in to send an enquiry</Link>
       </div>}

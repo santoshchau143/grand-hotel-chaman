@@ -102,10 +102,11 @@ export async function deliverCode(channel, recipient, code, purpose, scope) {
       code: smtpErrors.has(error.code) ? error.code : error.name === "TimeoutError" ? "ETIMEDOUT" : "transport_error",
       status: Number.isInteger(error.responseCode) ? error.responseCode : undefined,
     });
-    throw new Error("OTP delivery failed.");
+    throw Object.assign(new Error("OTP delivery failed."), { providerUnavailable: channel === "sms" });
   }
   if (!result.accepted) {
     console.error("[otp] provider did not accept message", { ...details, status: result.status, providerCode: result.providerCode });
-    throw new Error("OTP delivery failed.");
+    const providerUnavailable = channel === "sms" && ([401, 403].includes(result.status) || result.status >= 500);
+    throw Object.assign(new Error("OTP delivery failed."), { providerUnavailable });
   }
 }
